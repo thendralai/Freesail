@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Shanmugam Sudalaimuthu
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview A red heart that pops, rises and fades: something kept (a
  * surface taken into the chest, or saved by Freesail Pro's helm).

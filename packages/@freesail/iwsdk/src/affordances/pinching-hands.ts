@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Shanmugam Sudalaimuthu
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Which hands are pinching, and where
  *

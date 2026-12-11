@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Thendral AI Ltd., except the helm (moving a surface by its grab bar with a ship's wheel),
-// which is Copyright (c) 2026 Shanmugam Sudalaimuthu
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * XRHost with a fake platform and a fake transport: the rules every XR
  * renderer gets for free, tested once, with no headset or three.js.

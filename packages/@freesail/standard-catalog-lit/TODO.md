@@ -17,6 +17,6 @@ The React catalog (`@freesail/standard-catalog`, `List` in `src/components/compo
 - Map `align` to `align-items`: `start` → `flex-start`, `center` → `center`, `end` → `flex-end`, `stretch` → `stretch`.
 - Remove the `maxHeight` read, unless the schema gains it on purpose. If it does, add it to the standard catalog's schema so all renderers agree.
 
-**Check first.** This changes how existing 2D apps look: lists that are long today will start to scroll. Confirm that with whoever owns the Lit and React renderers before changing either one (CLAUDE.md, rule 6).
+**Check first.** This changes how existing 2D apps look: lists that are long today will start to scroll. Confirm that with whoever owns the Lit and React renderers before changing either one.
 
 Found 31 Oct 2026 while building the XR `List`.
