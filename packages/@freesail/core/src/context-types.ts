@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Shared Freesail Context Value Shape
  *
@@ -11,6 +13,9 @@
 import type { SurfaceManager, Surface } from './surface.js';
 import type { A2UITransport } from './transport.js';
 import type { SurfaceId, ComponentId } from './protocol.js';
+import type { SurfaceShelf } from './surface-shelf.js';
+import type { FunctionRunner } from './function-runner.js';
+import type { InstanceIndex } from './instance-index.js';
 
 export interface FreesailContextValue {
   /** Surface manager instance */
@@ -28,4 +33,16 @@ export interface FreesailContextValue {
   getSurface: (surfaceId: SurfaceId) => Surface | undefined;
   /** Connection state */
   isConnected: boolean;
+  /** Minimize, delete to the recycle bin and bring back the agent's surfaces. */
+  shelf?: SurfaceShelf;
+  /** The agent's surfaces are drawn in windows with minimize and delete buttons. */
+  windowed?: boolean;
+  /** The thread is open in another tab of this browser: this one has stopped (`ThreadTab`). */
+  threadElsewhere?: boolean;
+  /** Take the thread back from the other tab ("Use here"). */
+  useThreadHere?: () => void;
+  /** Catalog functions, run as every renderer runs them: a control's function call and the agent's go through it. */
+  functions?: FunctionRunner;
+  /** What the surfaces drew, for moving things by hand and by the agent (the renderer records it as it draws). */
+  instances?: InstanceIndex;
 }

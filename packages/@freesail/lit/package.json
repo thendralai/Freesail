@@ -41,6 +41,7 @@
     "@lit/context": "^1.1.0"
   },
   "devDependencies": {
+    "happy-dom": "^21.0.4",
     "lit": "^3.2.0",
     "vitest": "^4.0.18"
   },

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Surface State Manager
  *
@@ -16,6 +18,7 @@ import {
   type JsonPointer,
   type ClientErrorCode,
 } from './protocol.js';
+import type { SpatialBlock } from './spatial-protocol.js';
 
 /**
  * Represents a managed UI surface.
@@ -39,6 +42,15 @@ export interface Surface {
   updatedAt: number;
   /** Per-path last-write timestamps for data model updates */
   dataUpdateTimestamps: Record<string, number>;
+  /** Freesail XR: what it is attached to, whether it is primary there and how it is turned, if the agent said */
+  spatial?: SpatialBlock;
+  /**
+   * Set while the user has the surface hidden (put away): when they hid it,
+   * ms since the epoch. A hidden surface is kept whole and live (the agent
+   * reads and changes it as usual) but not drawn. Only the client sets it,
+   * with `setHidden`; it never comes from the agent.
+   */
+  hiddenAt?: number;
 }
 
 /**
@@ -54,6 +66,8 @@ export interface SerializedSurface {
   sendDataModel: boolean;
   createdAt: number;
   updatedAt: number;
+  spatial?: SpatialBlock;
+  hiddenAt?: number;
 }
 
 /**
@@ -63,6 +77,7 @@ export interface CreateSurfaceOptions {
   surfaceId: SurfaceId;
   catalogId: CatalogId;
   sendDataModel?: boolean;
+  spatial?: SpatialBlock;
 }
 
 /**
@@ -84,10 +99,10 @@ export interface SurfaceManagerEvents {
   surfaceDeleted: (surfaceId: SurfaceId) => void;
   /** Fired when a surface has not received updateComponents within the orphan timeout */
   surfaceOrphan: (surfaceId: SurfaceId) => void;
-  /** Fired when components exist in the surface but aren't reachable from the root */
-  orphanComponents: (surfaceId: SurfaceId, componentIds: ComponentId[]) => void;
   componentsUpdated: (surfaceId: SurfaceId, components: A2UIComponent[]) => void;
   dataModelUpdated: (surfaceId: SurfaceId, path: JsonPointer, value: unknown) => void;
+  /** The user hid a surface, or showed it again (see `Surface.hiddenAt`). */
+  surfaceHiddenChanged: (surfaceId: SurfaceId, hidden: boolean) => void;
   error: (error: SurfaceError) => void;
 }
 
@@ -117,7 +132,7 @@ export class SurfaceManager {
    * Create a new surface.
    */
   createSurface(options: CreateSurfaceOptions): Surface {
-    const { surfaceId, catalogId, sendDataModel } = options;
+    const { surfaceId, catalogId, sendDataModel, spatial } = options;
 
     if (this.surfaces.has(surfaceId)) {
       // Surface already exists, update if different
@@ -128,6 +143,9 @@ export class SurfaceManager {
       }
       if (sendDataModel !== undefined) {
         existing.sendDataModel = sendDataModel;
+      }
+      if (spatial !== undefined) {
+        existing.spatial = spatial;
       }
       return existing;
     }
@@ -143,6 +161,7 @@ export class SurfaceManager {
       updatedAt: Date.now(),
       dataUpdateTimestamps: {},
     };
+    if (spatial !== undefined) surface.spatial = spatial;
 
     this.surfaces.set(surfaceId, surface);
     this.emit('surfaceCreated', surface);
@@ -218,6 +237,27 @@ export class SurfaceManager {
   }
 
   /**
+   * Hide a surface, or show it again: the user's choice, never the agent's.
+   * It stays live while hidden (the agent reads and changes it as usual); a
+   * renderer just doesn't draw it. Returns false if there is no such surface;
+   * emits surfaceHiddenChanged when it changes.
+   */
+  setHidden(surfaceId: SurfaceId, hidden: boolean): boolean {
+    const surface = this.surfaces.get(surfaceId);
+    if (!surface) return false;
+    if ((surface.hiddenAt !== undefined) === hidden) return true;
+    if (hidden) surface.hiddenAt = Date.now();
+    else delete surface.hiddenAt;
+    this.emit('surfaceHiddenChanged', surfaceId, hidden);
+    return true;
+  }
+
+  /** Whether the user has hidden a surface. */
+  isHidden(surfaceId: SurfaceId): boolean {
+    return this.surfaces.get(surfaceId)?.hiddenAt !== undefined;
+  }
+
+  /**
    * Get all surfaces.
    */
   getAllSurfaces(): Surface[] {
@@ -260,23 +300,28 @@ export class SurfaceManager {
       this.orphanTimers.delete(surfaceId);
     }
 
-    // Start periodic orphan-component check if not already running
-    if (!this.orphanComponentTimers.has(surfaceId)) {
-      const timer = setInterval(() => {
-        const currentOrphans = new Set(this.getOrphanComponents(surfaceId));
-        const lastOrphans = this.lastOrphanSets.get(surfaceId) ?? new Set<ComponentId>();
+    this.startOrphanCheck(surfaceId);
 
-        // Only emit for components that newly became orphans since the last check
-        const newOrphans = [...currentOrphans].filter(id => !lastOrphans.has(id)) as ComponentId[];
-        this.lastOrphanSets.set(surfaceId, currentOrphans);
+    return true;
+  }
 
-        if (newOrphans.length > 0) {
-          this.emit('orphanComponents', surfaceId, newOrphans);
-        }
-      }, this.orphanComponentCheckInterval);
-      this.orphanComponentTimers.set(surfaceId, timer);
+  /**
+   * Remove components from a surface (a client-side move took them to another
+   * surface). Their parents' `children` are not touched: that is the caller's
+   * to update. Emits componentsUpdated, with the components that remain.
+   */
+  removeComponents(surfaceId: SurfaceId, componentIds: readonly ComponentId[]): boolean {
+    const surface = this.surfaces.get(surfaceId);
+    if (!surface) {
+      this.emitSurfaceNotFoundError(surfaceId, 'removeComponents');
+      return false;
     }
-
+    for (const id of componentIds) {
+      surface.components.delete(id);
+      if (surface.rootId === id) surface.rootId = null;
+    }
+    surface.updatedAt = Date.now();
+    this.emit('componentsUpdated', surfaceId, Array.from(surface.components.values()));
     return true;
   }
 
@@ -424,6 +469,8 @@ export class SurfaceManager {
       sendDataModel: s.sendDataModel,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
+      ...(s.spatial !== undefined ? { spatial: s.spatial } : {}),
+      ...(s.hiddenAt !== undefined ? { hiddenAt: s.hiddenAt } : {}),
     }));
   }
 
@@ -450,9 +497,14 @@ export class SurfaceManager {
         existing.dataModel = s.dataModel;
         existing.sendDataModel = s.sendDataModel;
         existing.updatedAt = s.updatedAt;
+        if (s.spatial !== undefined) existing.spatial = s.spatial;
+        const wasHidden = existing.hiddenAt !== undefined;
+        if (s.hiddenAt !== undefined) existing.hiddenAt = s.hiddenAt;
+        else delete existing.hiddenAt;
         // Emit update events so React re-renders with the restored state.
         this.emit('componentsUpdated', existing.id, Array.from(existing.components.values()));
         this.emit('dataModelUpdated', existing.id, '/', existing.dataModel);
+        if (wasHidden !== (s.hiddenAt !== undefined)) this.emit('surfaceHiddenChanged', existing.id, !wasHidden);
       } else {
         // Surface doesn't exist yet — create it from scratch.
         const surface: Surface = {
@@ -466,6 +518,8 @@ export class SurfaceManager {
           updatedAt: s.updatedAt,
           dataUpdateTimestamps: {},
         };
+        if (s.spatial !== undefined) surface.spatial = s.spatial;
+        if (typeof s.hiddenAt === 'number') surface.hiddenAt = s.hiddenAt;
 
         this.surfaces.set(surface.id, surface);
         this.emit('surfaceCreated', surface);
@@ -474,19 +528,7 @@ export class SurfaceManager {
         // (mirrors the logic at the end of updateComponents).
         // The orphan-surface timer (60s wait for first updateComponents) is intentionally
         // not started because restored surfaces already have components.
-        if (surface.components.size > 0 && !this.orphanComponentTimers.has(surface.id)) {
-          const surfaceId = surface.id;
-          const timer = setInterval(() => {
-            const currentOrphans = new Set(this.getOrphanComponents(surfaceId));
-            const lastOrphans = this.lastOrphanSets.get(surfaceId) ?? new Set<ComponentId>();
-            const newOrphans = [...currentOrphans].filter(id => !lastOrphans.has(id)) as ComponentId[];
-            this.lastOrphanSets.set(surfaceId, currentOrphans);
-            if (newOrphans.length > 0) {
-              this.emit('orphanComponents', surfaceId, newOrphans);
-            }
-          }, this.orphanComponentCheckInterval);
-          this.orphanComponentTimers.set(surface.id, timer);
-        }
+        if (surface.components.size > 0) this.startOrphanCheck(surface.id);
       }
     }
   }
@@ -502,6 +544,34 @@ export class SurfaceManager {
     for (const timer of this.orphanComponentTimers.values()) clearInterval(timer);
     this.orphanComponentTimers.clear();
     this.lastOrphanSets.clear();
+  }
+
+  /**
+   * Check a surface for orphan components every so often (once per surface).
+   * See removeOrphans.
+   */
+  private startOrphanCheck(surfaceId: SurfaceId): void {
+    if (this.orphanComponentTimers.has(surfaceId)) return;
+    const timer = setInterval(() => this.removeOrphans(surfaceId), this.orphanComponentCheckInterval);
+    this.orphanComponentTimers.set(surfaceId, timer);
+  }
+
+  /**
+   * Remove components that nothing reaches from the root: they would never
+   * render. A component is removed only when it is still unreachable at the
+   * next check, so an agent building a tree over several calls has time to
+   * wire it up. Logged, never reported to the agent (reminders confused it).
+   */
+  removeOrphans(surfaceId: SurfaceId): ComponentId[] {
+    const orphans = this.getOrphanComponents(surfaceId);
+    const seen = this.lastOrphanSets.get(surfaceId) ?? new Set<ComponentId>();
+    const stale = orphans.filter((id) => seen.has(id));
+    this.lastOrphanSets.set(surfaceId, new Set(orphans.filter((id) => !seen.has(id))));
+    if (stale.length > 0) {
+      console.info(`[Freesail] Removed components unreachable from the root of surface '${String(surfaceId)}': ${stale.join(', ')}`);
+      this.removeComponents(surfaceId, stale);
+    }
+    return stale;
   }
 
   /**

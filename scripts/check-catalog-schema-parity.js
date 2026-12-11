@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * Verifies that @freesail/standard-catalog and @freesail/standard-catalog-lit
  * declare the exact same component/function vocabulary (components.json,

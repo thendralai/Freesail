@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview FreesailSurface Component
  *
@@ -12,18 +14,25 @@ import {
   resolveDataBindings,
   evaluateFunction,
   resolveActionContext,
+  surfaceTitle,
+  describeInstance,
+  instanceKey,
+  type InstanceIndex,
+  type MoveDeclarations,
 } from '@freesail/core';
 import type {
   SurfaceId,
   A2UIComponent,
   ComponentId,
   ChildList,
+  FunctionCall,
 } from '@freesail/core';
 import { useSurface, useAction } from './hooks.js';
 import { registry, type FreesailComponentProps } from './registry.js';
 import { useFreesailContext } from './context.js';
 import { getDataAtPath } from './utils.js';
 import { isFreesailSideEffect } from './types.js';
+import { SurfaceWindow } from './shelf.js';
 import {
   type FreesailSurfaceTheme,
   surfaceThemeToCssVars,
@@ -49,6 +58,11 @@ export interface FreesailSurfaceProps {
   empty?: ReactNode;
   /** Optional theme override for this specific surface */
   theme?: FreesailThemeProp;
+  /**
+   * Draw it in a window with minimize and delete buttons. Default: the
+   * provider's `windowed`. Never for the app's own `__` surfaces.
+   */
+  windowed?: boolean;
 }
 
 /**
@@ -77,11 +91,18 @@ export function FreesailSurface({
   loading = <DefaultLoading />,
   error = <DefaultError />,
   empty = <DefaultLoading />,
-  theme
+  theme,
+  windowed,
 }: FreesailSurfaceProps) {
   const surface = useSurface(surfaceId);
   const dispatch = useAction(surfaceId);
-  const { surfaceManager } = useFreesailContext();
+  const { surfaceManager, windowed: providerWindowed, functions, instances } = useFreesailContext();
+  // A control's function call: run by the provider's runner, as the agent's are.
+  const runFunction: FunctionCallRunner = useCallback(
+    (call, source, scopeData) => { functions?.run(surfaceId, call, { source, scopeData }); },
+    [functions, surfaceId]
+  );
+  const inWindow = (windowed ?? providerWindowed ?? false) && !String(surfaceId).startsWith('__');
 
   // Two-way binding: input components write to the local data model.
   // This is local only — no network request. The updated data model
@@ -101,6 +122,8 @@ export function FreesailSurface({
     if (surface.components.size === 0) return null;
     if (!surface.rootId) return null;
 
+    // What it draws is recorded afresh, for moving things by hand and by the agent.
+    instances?.begin(surfaceId);
     return renderComponent(
       surface.rootId,
       surface.components,
@@ -111,9 +134,12 @@ export function FreesailSurface({
       onDataChange,
       undefined,
       undefined,
-      undefined
+      undefined,
+      { surfaceId, ...(functions ? { runFunction } : {}), ...(instances ? { instances } : {}), parentKey: null }
     );
-  }, [surface, dispatch, onDataChange]);
+  }, [surface, dispatch, onDataChange, functions, runFunction, instances, surfaceId]);
+  // (What it drew is forgotten by the provider when the surface is deleted, never on an unmount:
+  // StrictMode unmounts and remounts after drawing, which would forget a surface still shown.)
 
   // Evaluate developer explicit theme injection
   const developerThemeCssVars = useMemo(() => {
@@ -126,6 +152,14 @@ export function FreesailSurface({
     return tokensToCssVars(tokens, mode);
   }, [theme]);
 
+  // Minimized: not drawn until the user (or the agent) restores it.
+  if (surface?.hiddenAt !== undefined) return null;
+
+  // In a window: the surface's title, minimize and delete, then the surface.
+  const framed = (content: React.ReactElement) => inWindow && surface
+    ? <SurfaceWindow surfaceId={surfaceId} title={surfaceTitle({ id: surface.id as string, rootId: surface.rootId as string | null, components: Array.from(surface.components.values()), dataModel: surface.dataModel })}>{content}</SurfaceWindow>
+    : content;
+
   // Loading state - surface doesn't exist yet
   if (!surface) {
     return <div className={className} style={{ flex: 1, minHeight: 0, ...developerThemeCssVars }}>{loading}</div>;
@@ -133,13 +167,13 @@ export function FreesailSurface({
 
   // Empty state - surface exists but no components
   if (surface.components.size === 0 || !surface.rootId) {
-    return <div className={className} style={{ flex: 1, minHeight: 0, ...developerThemeCssVars }}>{empty}</div>;
+    return framed(<div className={className} style={{ flex: 1, minHeight: 0, ...developerThemeCssVars }}>{empty}</div>);
   }
 
   // Check if catalog is registered
   if (!registry.hasCatalog(surface.catalogId)) {
     console.error(`[Freesail] Catalog not registered: ${surface.catalogId}`);
-    return <div className={className} style={{ flex: 1, minHeight: 0, ...developerThemeCssVars }}>{error}</div>;
+    return framed(<div className={className} style={{ flex: 1, minHeight: 0, ...developerThemeCssVars }}>{error}</div>);
   }
 
   const rootComponent = surface.components.get('root' as ComponentId);
@@ -154,12 +188,27 @@ export function FreesailSurface({
     ...agentCssVars
   };
 
-  return <div className={className} data-freesail-surface={surfaceId} style={surfaceStyle}>{renderedTree}</div>;
+  return framed(<div className={className} data-freesail-surface={surfaceId} style={surfaceStyle}>{renderedTree}</div>);
 }
 
 // =============================================================================
 // Component Renderer
 // =============================================================================
+
+/** Runs a control's function call (`onFunctionCall`) on its surface. */
+type FunctionCallRunner = (call: FunctionCall, sourceComponentId: ComponentId, scopeData: unknown) => void;
+
+/** What every instance is drawn with: its surface, the provider's runner and index, and its parent. */
+interface RenderContext {
+  surfaceId: SurfaceId;
+  runFunction?: FunctionCallRunner;
+  instances?: InstanceIndex;
+  parentKey: string | null;
+  /** What the parent's type accepts (a Slot takes Cards). */
+  parentAccepts?: readonly string[];
+  /** Set only for an instance made from a template: its item's data path. */
+  itemPath?: string;
+}
 
 function renderComponent(
   componentId: ComponentId,
@@ -171,7 +220,8 @@ function renderComponent(
   onDataChange: DataChangeDispatch,
   scopeData?: unknown,
   keyOverride?: string,
-  scopeBasePath?: string
+  scopeBasePath?: string,
+  ctx?: RenderContext
 ): ReactNode {
   const componentDef = components.get(componentId);
   if (!componentDef) {
@@ -184,6 +234,16 @@ function renderComponent(
   if (!Component) {
     return <UnknownComponent component={componentDef} />;
   }
+
+  // Its instance key, and what its children are drawn with.
+  const declarations = Component as unknown as MoveDeclarations;
+  const instance = instanceKey(String(componentId), scopeBasePath);
+  const childCtx: RenderContext | undefined = ctx
+    ? { surfaceId: ctx.surfaceId, ...(ctx.runFunction ? { runFunction: ctx.runFunction } : {}), ...(ctx.instances ? { instances: ctx.instances } : {}), parentKey: instance, ...(declarations.accepts ? { parentAccepts: declarations.accepts } : {}) }
+    : undefined;
+  const runFunction = ctx?.runFunction;
+  /** For a container: how many it holds. */
+  let held = 0;
 
   // Render children recursively
   let children: ReactNode = null;
@@ -200,7 +260,8 @@ function renderComponent(
       onDataChange,
       scopeData,
       undefined,
-      scopeBasePath
+      scopeBasePath,
+      childCtx
     );
   }
   // 2. Handle multiple standard children (Column, Row, List, etc.)
@@ -209,8 +270,9 @@ function renderComponent(
 
     if (Array.isArray(childList)) {
       // Static array of child IDs
+      held = childList.length;
       children = childList.map((childId) =>
-        renderComponent(childId, components, catalogId, dataModel, dataUpdateTimestamps, dispatch, onDataChange, scopeData, undefined, scopeBasePath)
+        renderComponent(childId, components, catalogId, dataModel, dataUpdateTimestamps, dispatch, onDataChange, scopeData, undefined, scopeBasePath, childCtx)
       );
     } else if (typeof childList === 'object' && 'componentId' in childList) {
       // Template for dynamic children
@@ -223,6 +285,7 @@ function renderComponent(
       const listData = getDataAtPath(dataModel, resolvedTemplatePath);
 
       if (Array.isArray(listData)) {
+        held = listData.length;
         children = listData.map((itemData, index) => {
           // Build the absolute path for this item in the data model
           const itemBasePath = `${resolvedTemplatePath}/${index}`;
@@ -236,7 +299,8 @@ function renderComponent(
             onDataChange,
             itemData, // Pass item data as scope
             `${template.componentId}_${(itemData as any)?.id ?? index}`, // Unique key per item
-            itemBasePath // Absolute path for two-way binding
+            itemBasePath, // Absolute path for two-way binding
+            childCtx ? { ...childCtx, itemPath: itemBasePath } : undefined
           );
         });
       }
@@ -269,6 +333,11 @@ function renderComponent(
     },
     onDataChange,
     onFunctionCall: (call) => {
+       // The provider's runner, as for the agent's calls: one writer for each effect.
+       if (runFunction) {
+         runFunction(call, componentDef.id, scopeData);
+         return;
+       }
        const result = evaluateFunction(call, dataModel, catalogId, registry, scopeData);
        if (!isFreesailSideEffect(result)) return;
        if (result._effect === 'dataModelUpdate') {
@@ -283,6 +352,27 @@ function renderComponent(
     },
   };
 
+  // Recorded for moving it, or into it; its element marked for the drag (core's rules).
+  let dragAttrs: Record<string, string> = {};
+  if (ctx?.instances) {
+    const drawn = describeInstance({
+      surfaceId: String(ctx.surfaceId),
+      componentId: String(componentId),
+      type: componentDef.component,
+      key: instance,
+      parentKey: ctx.parentKey,
+      ...(ctx.itemPath !== undefined ? { path: ctx.itemPath } : {}),
+      props: cleanProps,
+      declarations,
+      ...(ctx.parentAccepts ? { parentAccepts: ctx.parentAccepts } : {}),
+      held,
+      action: (componentDef as Record<string, unknown>)['action'],
+      sendAction: (name, context) => { void props.onAction?.(name, context); },
+    });
+    ctx.instances.record(String(ctx.surfaceId), instance, drawn.instance);
+    dragAttrs = drawn.attrs;
+  }
+
   try {
     const rendered = <Component key={keyOverride ?? componentId} {...props} />;
 
@@ -291,7 +381,7 @@ function renderComponent(
     // stay on a real DOM element instead of leaking as props into
     // functional components.
     const taggedRendered = (
-      <div key={keyOverride ?? componentId} data-freesail-component={componentDef.component} data-freesail-id={componentId} style={{ display: 'contents' }}>
+      <div key={keyOverride ?? componentId} data-freesail-component={componentDef.component} data-freesail-id={componentId} {...dragAttrs} style={{ display: 'contents' }}>
         {rendered}
       </div>
     );

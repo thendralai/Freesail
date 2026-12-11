@@ -42,3 +42,18 @@ docs/Agents/*
 freesail-gateway.config.json
 
 example/nginx.conf
+
+# Freesail Spatial / Harbour
+# IWSDK dev runtime state (managed browser, locks, screenshots, probes)
+.iwsdk/
+# Downloaded speech models and binaries (npm run setup:voice)
+.voice/
+# Local HTTPS certificates and keys
+*.pem
+*.key
+.logs/
+.data/
+
+# Production settings and keys (deploy/deploy.sh env)
+deploy/env.local
+deploy/*.env

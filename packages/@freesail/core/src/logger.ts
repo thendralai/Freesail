@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 
 /**
  * A standard Logger interface compatible with common logging libraries like Pino.

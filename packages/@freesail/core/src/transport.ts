@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview SSE Transport Layer
  *
@@ -15,6 +17,7 @@ import {
   type A2UIClientDataModel,
 } from './protocol.js';
 import { A2UIParser } from './parser.js';
+import type { Environment } from './spatial-protocol.js';
 
 /**
  * Transport connection states.
@@ -51,6 +54,69 @@ export interface TransportOptions {
   maxQueueSize?: number;
   /** Request timeout in ms (default: 30000) */
   requestTimeout?: number;
+  /**
+   * The thread this client continues: one conversation with the agent that
+   * resumes across sessions and days. The client keeps the id (it makes it
+   * once, at least 8 letters, digits, `-` or `_`) and names it on every
+   * connect, with the user's time zone and locale for the thread's dates.
+   * Without it each session starts a new conversation.
+   */
+  thread?: TransportThread;
+}
+
+export interface TransportThread {
+  id: string;
+  /**
+   * The app this client is (`harbour`). With identity on, the gateway
+   * continues the signed-in user's thread for this app, whatever `id` says.
+   */
+  app?: string;
+  /**
+   * With identity on: the identity service's signed ticket for this thread
+   * (`Threads`, or `/auth/start`), so the gateway continues it rather than
+   * the user's last used thread for the app.
+   */
+  ticket?: string;
+  /** IANA time zone. Default: the browser's. */
+  timeZone?: string;
+  /** BCP 47 locale. Default: the browser's. */
+  locale?: string;
+}
+
+/**
+ * The thread id this browser keeps under `key`, made the first time (a
+ * random UUID) and kept in localStorage, so the conversation resumes on the
+ * next visit. Without storage (a private window) it lasts this page only.
+ */
+export function storedThreadId(key = 'freesail.thread', store: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null): string {
+  try {
+    const kept = store?.getItem(key);
+    if (kept && /^[A-Za-z0-9_-]{8,128}$/.test(kept)) return kept;
+  } catch { /* storage blocked */ }
+  const id = globalThis.crypto?.randomUUID?.() ?? `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  try { store?.setItem(key, id); } catch { /* storage blocked */ }
+  return id;
+}
+
+/**
+ * The SSE URL with what the gateway needs to know on connecting: the session
+ * to resume, and the thread to continue (its id, time zone and locale).
+ */
+export function connectUrl(sseUrl: string, sessionId: string | null, thread: TransportThread | undefined): string {
+  const params = new URLSearchParams();
+  if (sessionId) params.set('sessionId', sessionId);
+  if (thread) {
+    params.set('thread', thread.id);
+    if (thread.app) params.set('app', thread.app);
+    if (thread.ticket) params.set('ticket', thread.ticket);
+    const resolved = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions() : undefined;
+    const tz = thread.timeZone ?? resolved?.timeZone;
+    const locale = thread.locale ?? (typeof navigator !== 'undefined' ? navigator.language : undefined) ?? resolved?.locale;
+    if (tz) params.set('tz', tz);
+    if (locale) params.set('locale', locale);
+  }
+  const query = params.toString();
+  return query ? `${sseUrl}?${query}` : sseUrl;
 }
 
 /**
@@ -100,7 +166,7 @@ type EventCallback<K extends keyof TransportEvents> = TransportEvents[K];
  */
 const SESSION_HANDSHAKE_TIMEOUT = 2000;
 
-const DEFAULT_OPTIONS: Required<Omit<TransportOptions, 'gateway' | 'capabilities' | 'name'>> = {
+const DEFAULT_OPTIONS: Required<Omit<TransportOptions, 'gateway' | 'capabilities' | 'name' | 'thread'>> = {
   autoReconnect: true,
   reconnectDelay: 1000,
   maxReconnectDelay: 30000,
@@ -141,7 +207,7 @@ function deriveStorageKey(gateway: string, name?: string): string {
  * - Client capabilities handshake
  */
 export class A2UITransport {
-  private options: Required<Omit<TransportOptions, 'capabilities' | 'name'>> & { capabilities?: A2UIClientCapabilities; name?: string };
+  private options: Required<Omit<TransportOptions, 'capabilities' | 'name' | 'thread'>> & { capabilities?: A2UIClientCapabilities; name?: string; thread?: TransportThread };
 
   private get sseUrl(): string {
     return `${this.options.gateway}/sse`;
@@ -156,6 +222,8 @@ export class A2UITransport {
   private listeners: Map<keyof TransportEvents, Set<EventCallback<keyof TransportEvents>>> =
     new Map();
   private dataModelProviders: Map<SurfaceId, () => Record<string, unknown>> = new Map();
+  /** Freesail XR: supplies the environment block attached to every action. */
+  private environmentProvider: (() => Environment | undefined) | null = null;
   private _sessionId: string | null = null;
   /** sessionStorage key used to persist and restore the session ID across page refreshes. */
   private readonly storageKey: string;
@@ -166,6 +234,8 @@ export class A2UITransport {
    * Cleared when the session is invalidated — a new session knows none of these surfaces.
    */
   private registeredSurfaces: Set<string> = new Set();
+  /** The catalog of each surface registered with one (surfaces brought back from storage). */
+  private surfaceCatalogs: Map<string, string> = new Map();
   /** True while flushQueue() is running — prevents postMessage() failures from triggering re-entrant flushes. */
   private isFlushingQueue = false;
   /** Retry timer for re-attempting the queue when SSE stays alive but POST requests fail. */
@@ -180,7 +250,8 @@ export class A2UITransport {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     this.parser = new A2UIParser();
     this.currentReconnectDelay = this.options.reconnectDelay;
-    this.storageKey = deriveStorageKey(options.gateway, options.name);
+    // A session id per thread: a tab that switches threads never resumes the other thread's session.
+    this.storageKey = deriveStorageKey(options.gateway, options.name) + (options.thread ? `_${options.thread.id}` : '');
   }
 
   /**
@@ -206,6 +277,15 @@ export class A2UITransport {
    */
   unregisterDataModelProvider(surfaceId: SurfaceId): void {
     this.dataModelProviders.delete(surfaceId);
+  }
+
+  /**
+   * Freesail XR: set a provider whose environment block (device profile,
+   * anchor target names, selection) is attached to every action sent.
+   * Pass null to stop attaching it. 2D clients never call this.
+   */
+  setEnvironmentProvider(provider: (() => Environment | undefined) | null): void {
+    this.environmentProvider = provider;
   }
 
   /**
@@ -238,9 +318,7 @@ export class A2UITransport {
       if (storedSessionId && !this._sessionId) {
         this._sessionId = storedSessionId;
       }
-      const sseUrl = this._sessionId
-        ? `${this.sseUrl}?sessionId=${encodeURIComponent(this._sessionId)}`
-        : this.sseUrl;
+      const sseUrl = connectUrl(this.sseUrl, this._sessionId, this.options.thread);
       this.eventSource = new EventSource(sseUrl, { withCredentials: true });
 
       this.eventSource.onopen = () => {
@@ -317,6 +395,7 @@ export class A2UITransport {
     context: Record<string, unknown>,
     dataModel?: A2UIClientDataModel
   ): Promise<boolean> {
+    const environment = this.environmentProvider?.();
     const message: UpstreamMessage = {
       version: A2UI_VERSION,
       action: {
@@ -325,6 +404,7 @@ export class A2UITransport {
         sourceComponentId,
         timestamp: new Date().toISOString(),
         context,
+        ...(environment ? { environment } : {}),
       },
     };
 
@@ -591,8 +671,16 @@ export class A2UITransport {
    *
    * Safe to call repeatedly and before a session exists — duplicates are dropped, and
    * calls made before the handshake are deferred until the session ID is known.
+   *
+   * `catalogId`: the surface's catalog, for a surface the agent did not create in this
+   * session (brought back from storage), so the gateway checks the agent's updates to it
+   * against that catalog. The gateway keeps a catalog it already knows for the surface.
    */
-  registerSurface(surfaceId: string): void {
+  registerSurface(surfaceId: string, catalogId?: string, again = false): void {
+    if (catalogId) this.surfaceCatalogs.set(surfaceId, catalogId);
+    // `again`: a surface the user deleted and brought back (from the recycle bin) is registered
+    // anew, since the agent may have deleted it meanwhile and the gateway forgotten it.
+    if (again) this.registeredSurfaces.delete(surfaceId);
     if (this.registeredSurfaces.has(surfaceId)) return;
 
     if (!this._sessionId) {
@@ -619,7 +707,7 @@ export class A2UITransport {
         method: 'POST',
         headers: surfaceHeaders,
         credentials: 'include',
-        body: JSON.stringify({ surfaceId }),
+        body: JSON.stringify(this.surfaceCatalogs.has(surfaceId) ? { surfaceId, catalogId: this.surfaceCatalogs.get(surfaceId) } : { surfaceId }),
       });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);

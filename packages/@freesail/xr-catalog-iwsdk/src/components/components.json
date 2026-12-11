@@ -1,0 +1,990 @@
+{
+  "components": {
+    "Column": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Role: container (2D or 3D). Its children one under another, e.g. a question above its answers, or rows of things on the table. The headset decides spacing and size; inside a Card, what does not fit scrolls (a Card holding a Slot of cards widens instead); there, words that follow a small picture (an icon, avatar or smallFeature Image) flow round it, and a bigger picture stands centred across the column. To lay things out as a grid, put Rows in a Column, or use FluidGrid. Key properties: children (required), align. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Column"
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "The components inside, in order. Use a template ({ componentId, path }) for one child per item of a data-model list."
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ],
+              "default": "center",
+              "description": "Where the children sit across the column: 'start' (left edge), 'center' or 'end' (right edge)."
+            }
+          },
+          "required": [
+            "component",
+            "children"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Row": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Role: container (2D or 3D). Its children side by side, e.g. buttons in a line, or controls along the table. Inside a Card they share its width. The headset decides spacing and size. Key properties: children (required), align. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Row"
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "The components inside, in order. Use a template ({ componentId, path }) for one child per item of a data-model list."
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ],
+              "default": "start",
+              "description": "Where the children sit across the row: 'start' (top, the default), 'center' or 'end' (bottom)."
+            }
+          },
+          "required": [
+            "component",
+            "children"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "FluidGrid": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Role: container (2D or 3D). A gallery: its children in equal cells, as many columns as fit, about square (the headset chooses the columns). Use it for many similar things, such as cards or pictures. On a Card it goes at least two across, each picture made to fit its cell, and scrolls with the card when longer. Key properties: children (required). User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "FluidGrid"
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "The components inside, in order. Use a template ({ componentId, path }) for one child per item of a data-model list."
+            }
+          },
+          "required": [
+            "component",
+            "children"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "List": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Role: interactable (2D). Things to choose from, one after another, down or along, scrolling when they do not all fit: each child is something the user picks or acts on, such as a Button, a Card, or a Row with a Button in it. The headset decides how long it is; only whole items show, with a faint bar at an end where there is more. The user drags anywhere on it to scroll (touch and drag within reach, pinch and drag from afar). Content to read (words, steps, pictures) goes in a Column, Row or FluidGrid instead. Key properties: children (required), direction, align. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "List"
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "The components inside, in order. Use a template ({ componentId, path }) for one child per item of a data-model list."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "vertical",
+                "horizontal"
+              ],
+              "default": "vertical",
+              "description": "The direction in which the list items are laid out and scroll."
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end",
+                "stretch"
+              ],
+              "default": "center",
+              "description": "Defines the alignment of children along the cross axis."
+            }
+          },
+          "required": [
+            "component",
+            "children"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Card": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Roles: container (2D) and a thing to move (3D). A card (Meta Horizon's Card, made physical): a title, an optional detail line and any children (Text, Image, a Column, Row or FluidGrid of them, or a Slot of cards) stacked under the text. It is a sheet of paper ('size', 'orientation'; off-white, A4 portrait by default) and never grows: what does not fit scrolls under its title (the user drags it with a pinch or a poke, or swipes a thumb), showing only whole things. A thumb swipe left or right on it turns it over to show its back (a pinch or poke never does): 'back' (words) and 'backImage' (a picture), or, with neither, the app's own picture where it has one. In a Slot that holds cards (or with moveScope) it is a thing to pick up: near, grab it; far, pinch with a hand ray or gaze and drag; held up, it faces the user. The user moves cards between Slots that hold cards: put it in such a Slot to let it be moved. Anywhere else it is part of its surface, which the user moves by its grab bar. When it moves, its data goes with it, and its action is sent once with 'move' added to the context: { from: { surfaceId, parent }, to: { surfaceId, parent, index } } (parent: the Slot's component id). A card can also carry a date (a day or a month), a time, a mood and an importance, as a journal entry of something done or planned. Key properties: title, detail, size, orientation, date, time, mood, importance, children, tone, back, backImage, action, moveScope. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Card"
+            },
+            "title": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The card's headline, a few words (e.g. 'Message the landlord')."
+            },
+            "detail": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "One short supporting line (e.g. 'Due Thursday')."
+            },
+            "date": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The day it is for, 'YYYY-MM-DD', or a month, 'YYYY-MM' (something planned for that month without a day yet). Shown above the title (e.g. 'Fri 14 Nov', 'Plans for December'). A card holding a Slot (a day of cards) doesn't show it; while that day is yesterday, today or tomorrow on the headset, that word shows above its title (today's underlined)."
+            },
+            "time": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "A time of day with the date, 'HH:MM' (e.g. '18:30'), shown after it."
+            },
+            "size": {
+            "type": "string",
+            "enum": ["a6", "a5", "a4", "a3", "a2"],
+            "default": "a4",
+            "description": "Its paper size, 'a6' (a postcard) up to 'a2' (a poster), drawn as such a sheet looks from about a metre away. Everything on it, words included, is drawn in proportion, as on a printed sheet: on 'a3' twice the area of 'a4', on 'a5' half. It stays that size; what does not fit scrolls. Default 'a4'. A compact card is a strip of a third of A4 whatever its size."
+          },
+          "orientation": {
+            "type": "string",
+            "enum": ["portrait", "landscape"],
+            "default": "portrait",
+            "description": "Which way the sheet stands: 'portrait' (taller than wide) or 'landscape' (wider than tall). Default 'portrait'."
+          },
+          "compact": {
+              "type": "boolean",
+              "description": "Drawn as a strip a third of an A4 sheet (A4 cut in three, wider than tall), by its title only (with its mood face and star). A pinch brings it forward, drawn in full with everything on it (its date, detail, children, back); its minimise button puts it back. A compact card holding a Slot (a day of cards) stays small and holds them. Default false."
+            },
+            "mood": {
+              "description": "How it went or felt, shown as a small face in the card's top corner: 'awful', 'low', 'okay', 'good' or 'great'. A literal value or a data binding.",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "awful",
+                    "low",
+                    "okay",
+                    "good",
+                    "great"
+                  ]
+                },
+                {
+                  "$ref": "../common/common_types.json#/$defs/DataBinding"
+                }
+              ]
+            },
+            "importance": {
+              "description": "How much it matters: 'high' adds a star in the corner and a warm accent, 'low' is drawn quieter. Default 'normal'. A literal value or a data binding.",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high"
+                  ]
+                },
+                {
+                  "$ref": "../common/common_types.json#/$defs/DataBinding"
+                }
+              ],
+              "default": "normal"
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "Components on the card under its text: Text, Image, a Column, Row, FluidGrid or List of them, or a Slot (e.g. a Slot of cards). They move with the card."
+            },
+            "moveScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global"
+              ],
+              "default": "local",
+              "description": "Where the user can move it: 'local' (into containers on this surface) or 'global' (also into your other surfaces' containers that accept from anywhere)."
+            },
+            "tone": {
+              "description": "Visual emphasis: 'default', 'urgent' (needs attention soon), 'waiting' (blocked on someone else) or 'done'. A literal value or a data binding (e.g. { \"path\": \"tone\" } inside a template).",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "urgent",
+                    "waiting",
+                    "done"
+                  ]
+                },
+                {
+                  "$ref": "../common/common_types.json#/$defs/DataBinding"
+                }
+              ],
+              "default": "default"
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once each time the user moves the card from one Slot into another (or to another place in its own), with 'move' added to the context."
+            },
+            "back": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional text on the back of the card: notes, steps or context (e.g. 'Check the receipt first'). The user turns the card over with a thumb swipe left or right on it."
+            },
+            "backImage": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional picture on the back of the card, above its 'back' text when it has some (e.g. a photo, a diagram, the finished dish): an https URL served with CORS, such as one from find_images. If its licence asks for a credit, put the credit in 'back'."
+            }
+          },
+          "required": [
+            "component"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Piece": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Role: a thing to pick up (3D). A solid piece the user picks up and fits into a Slot made for it: a ball, a small ball, a marble, a block, a coin, a peg or a capsule, in a colour, with a short label. Use pieces for sorting, choosing, counting and putting things away (e.g. a worry stone put to rest, a coin into a jar, the right answer into its hole); use Card for things with words to read. Pieces float near the user, bobbing gently, until placed; held near, they turn with the hand. Near: grab it. Far: point and pinch, then drag. It goes in a Slot that can hold it (a bucket, a bottle, a tray) or a Socket shaped for its variant: it goes in with a click; a wrong one won't go in and floats back. The user moves it between Slots that hold pieces (put it in one to let it be moved: a transparent Slot to float it in the air); the Slot then holds it, and its data goes with it. Its action is sent once per move, with 'move' added to the context: { from: { surfaceId, parent }, to: { surfaceId, parent, index } } (parent: the Slot's component id; index: its position there). A block or a coin can carry a picture on its faces (image), for matching, sorting or choosing between pictures. Key properties: variant (default 'ball'), size (default 'm'), color (default 'amber'), image, label, action, moveScope. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Piece"
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "ball",
+                "ballSmall",
+                "marble",
+                "block",
+                "coin",
+                "peg",
+                "capsule"
+              ],
+              "default": "ball",
+              "description": "Its form and size: 'ball' (fills the hand), 'ballSmall', 'marble' (a fingertip), 'block', 'coin', 'peg', or 'capsule' (a small sealed tube, like a time capsule)."
+            },
+            "color": {
+              "type": "string",
+              "enum": [
+                "amber",
+                "blue",
+                "green",
+                "red",
+                "purple",
+                "teal",
+                "grey",
+                "white"
+              ],
+              "default": "amber",
+              "description": "What it means is up to you (e.g. amber for worries, green for done). Keep one colour per meaning."
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional words shown with it while it floats (e.g. 'Boiler'), hidden once it is put in a slot. Leave it out when its look already says what it is (a red ball, a picture on a block)."
+            },
+            "moveScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global"
+              ],
+              "default": "local",
+              "description": "Where the user can move it: 'local' (into containers on this surface) or 'global' (also into your other surfaces' containers that accept from anywhere)."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once each time the user moves it from one Slot into another, with 'move' added to the context."
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "xs",
+                "s",
+                "m",
+                "l",
+                "xl"
+              ],
+              "default": "m",
+              "description": "How big it is: 'xs', 's', 'm' (the usual), 'l' or 'xl'. A container takes it only if it fits: a bucket or a bottle of the same size or larger, a Socket of its variant and the same size or larger."
+            },
+            "image": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "A picture on it, for a block (on each face) or a coin (on both faces); other pieces ignore it. An https URL served with CORS. The middle square of the picture is shown. If its licence asks for a credit, put the credit in its label."
+            }
+          },
+          "required": [
+            "component"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Slot": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Roles: container (2D or 3D), a place things are put in. Cards and pieces are only ever moved into Slots and Sockets. Its variant is the kind of container and decides what it can physically hold: a tray takes cards and any piece, a bucket any piece that passes its mouth, a bottle only a marble or a capsule that passes its neck. Its size and the pieces' sizes (xs to xl) decide what passes: at the same size, everything it may hold fits. 'holds' narrows that to particular things (the blue marble goes in the blue bottle). Transparent (the default), it draws nothing and what it holds floats (worry stones in the air, cards lying on a table). Its children are what it holds; things the user puts in join it. acceptScope 'global' also takes things from your other surfaces. Key properties: variant (default 'tray'), size (default 'm'), color (default 'transparent'), holds, label, capacity, children, acceptScope. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Slot"
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "tray",
+                "bucket",
+                "bottle"
+              ],
+              "default": "tray",
+              "description": "The kind of container, which decides what it can physically hold: 'tray' (cards and any piece), 'bucket' (any piece that passes its mouth), 'bottle' (only what passes its neck: a marble or a capsule)."
+            },
+            "color": {
+              "type": "string",
+              "enum": [
+                "transparent",
+                "amber",
+                "blue",
+                "green",
+                "red",
+                "purple",
+                "teal",
+                "grey",
+                "white"
+              ],
+              "default": "transparent",
+              "description": "'transparent' (the default) draws nothing, so what it holds floats; it outlines itself while the user carries something it would take. A colour draws the container in that colour."
+            },
+            "holds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Which particular things it takes, as patterns; a thing is taken if it matches any. '*': anything it can physically hold (the default). A component id ('marble_blue') or a family of them ('marble_*'). A data list's items ('/marbles/*': every item made from that list)."
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional words on a small name plate under it (e.g. 'Later', 'Done'). Leave it out when what it holds says what it is for."
+            },
+            "capacity": {
+              "type": "number",
+              "minimum": 1,
+              "description": "How many it holds. Default: no limit."
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "What it holds: its cards or pieces, in order (fixed ids, or a template over a data list). Things the user moves in join it."
+            },
+            "acceptScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global"
+              ],
+              "default": "local",
+              "description": "From where things can be moved into it: 'local' (from this surface only) or 'global' (also from your other surfaces, when the thing moved allows it too)."
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "xs",
+                "s",
+                "m",
+                "l",
+                "xl"
+              ],
+              "default": "m",
+              "description": "How big a bucket or a bottle is, and so its mouth: 'xs', 's', 'm' (the usual), 'l' or 'xl'. At the same size, a bottle's neck takes its marbles and capsules and a bucket's mouth any piece; a smaller one won't take bigger pieces. A tray grows with what it holds."
+            }
+          },
+          "required": [
+            "component"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Socket": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Roles: container (3D), a place shaped to fit one piece. It is shaped for one piece variant and holds exactly one: the right piece snaps in with a click, a wrong one won't go in. Coloured, it is a hole with a rim in that colour (the right ball into its hole); transparent (the default), nothing is drawn, so it holds one piece still in the air, for example to show it to the user. 'holds' narrows which piece of that variant (the blue marble). Its child is the piece it holds. Key properties: variant (required: the piece variant it fits), size (default 'm'), color (default 'transparent'), holds, label, children, acceptScope. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Socket"
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "ball",
+                "ballSmall",
+                "marble",
+                "block",
+                "coin",
+                "peg",
+                "capsule"
+              ],
+              "description": "The piece variant it is shaped for, and so the only one that fits."
+            },
+            "color": {
+              "type": "string",
+              "enum": [
+                "transparent",
+                "amber",
+                "blue",
+                "green",
+                "red",
+                "purple",
+                "teal",
+                "grey",
+                "white"
+              ],
+              "default": "transparent",
+              "description": "'transparent' (the default) draws nothing, so the piece it holds stays still in the air; its outline shows while a piece that fits is carried. A colour draws a hole with a rim in that colour."
+            },
+            "holds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Which particular things it takes, as patterns; a thing is taken if it matches any. '*': anything it can physically hold (the default). A component id ('marble_blue') or a family of them ('marble_*'). A data list's items ('/marbles/*': every item made from that list)."
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional words on a small name plate under it (e.g. 'Peg'). Leave it out when its shape already says what goes in it."
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "The piece it holds (at most one), or none yet."
+            },
+            "acceptScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global"
+              ],
+              "default": "local",
+              "description": "From where things can be moved into it: 'local' (from this surface only) or 'global' (also from your other surfaces, when the thing moved allows it too)."
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "xs",
+                "s",
+                "m",
+                "l",
+                "xl"
+              ],
+              "default": "m",
+              "description": "The size of piece it is shaped for: 'xs', 's', 'm' (the usual), 'l' or 'xl'. It takes a piece of its variant at this size or smaller."
+            }
+          },
+          "required": [
+            "component",
+            "variant"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Button": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Meta Horizon's button: a flat panel button with its caption on it. (PushButton is the physical, 3D push button.) Its caption is yours: a few words that fit the moment (e.g. 'Start', 'Save', 'I'm done'). Near: poke it. Far: point at it and pinch. The action is sent once per press. Offer one when a single clear next step suits a press; for a question with answers use Dialog. Key properties: label (required: the caption), variant (Meta Horizon's: primary/secondary/tertiary/positive/negative; default primary), image (a small picture before the label), action (required). User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Button"
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The caption, set by you for the moment: a few words, an action (e.g. 'Start')."
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "primary",
+                "secondary",
+                "tertiary",
+                "positive",
+                "negative"
+              ],
+              "default": "primary",
+              "description": "Meta Horizon's button variants: 'primary' (the main action), 'secondary', 'tertiary' (the least emphasis), 'positive' (go ahead), 'negative' (stop, or something destructive)."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once per press."
+            },
+            "image": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "A small picture before its label (its middle square), such as a Wikimedia Commons picture from find_images at size 'xs'. An https URL served with CORS."
+            }
+          },
+          "required": [
+            "component",
+            "label",
+            "action"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "PushButton": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A physical push button: a 3D cap that stands out from what it is on, travels down, clicks and springs back. (Button is Meta Horizon's flat panel button.) Its caption is yours: a few words that fit the moment (e.g. 'Start', 'Ring the bell'). Near: poke it down with a finger. Far: point at it and pinch. The cap travels down and clicks, springs back, and the action is sent once as it comes back up. Offer one when a single clear next step suits a press; for a question with answers use Dialog. Key properties: label (required: the caption), variant (the cap's colour: primary/secondary/positive/negative; default primary), image (a picture on the cap), action (required). User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "PushButton"
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional words printed on its cap, as on a real button: a word or two, an action (e.g. 'Start'). With a picture on the cap (`image`), shown under it instead. Leave it out when what it does is plain."
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "primary",
+                "secondary",
+                "positive",
+                "negative"
+              ],
+              "default": "primary",
+              "description": "The cap's colour, as Meta Horizon's button variants: 'primary' (blue, the main action), 'secondary' (grey), 'positive' (green: go ahead), 'negative' (red: stop, or something destructive)."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once per press, when the button comes back up."
+            },
+            "image": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "A picture on the top of its cap (its middle square), such as one from find_images at size 'xs'. An https URL served with CORS. The cap's rim keeps its variant's colour."
+            }
+          },
+          "required": [
+            "component",
+            "action"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Toggle": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Meta Horizon's Toggle: a flat panel switch beside its caption, for something the user turns on or off and leaves that way (e.g. 'Done', 'Notifications'). (Switch is the physical, 3D lever.) Its caption is yours: a few words naming what it switches. Near: poke it. Far: point at it and pinch. Each flip writes 'value' (when bound) and sends the action once, with 'value' (true or false) added to its context. Setting 'value' flips it visibly. Offer one for a single on/off setting; for a question use Dialog. Key properties: label (required: the caption), value, action. User-Writable: value.",
+          "properties": {
+            "component": {
+              "const": "Toggle"
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The caption, set by you: what it switches, in a few words (e.g. 'Notifications')."
+            },
+            "value": {
+              "$ref": "../common/common_types.json#/$defs/DynamicBoolean",
+              "description": "Whether it is on. Bind it to the data model to keep the setting there."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once per flip; its context gets 'value' added (true for on, false for off)."
+            }
+          },
+          "required": [
+            "component",
+            "label"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Switch": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A physical switch: a lever, for something the user turns on or off and leaves that way (e.g. 'Lights', 'Quiet hours'): a 3D lever that stands out from what it is on. (Toggle is Meta Horizon's flat panel switch.) Its caption is yours: a few words naming what it switches. Down is on, up is off, and it stays where it is left. Near: grab the handle, or push it with a fingertip, down or up past halfway (a hand brushing it in passing doesn't flip it). Far: point and pinch to flip it, or pinch and drag. Each flip writes 'value' (when bound) and sends the action once, with 'value' (true or false) added to its context. Setting 'value' moves the lever visibly. Offer one for a single on/off setting; for a question use Dialog. Key properties: label (required: the caption), value, action. User-Writable: value.",
+          "properties": {
+            "component": {
+              "const": "Switch"
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional words printed up the side of its plate: what it switches, in a word or two (e.g. 'Lamp'). Leave it out when what it switches is plain."
+            },
+            "value": {
+              "$ref": "../common/common_types.json#/$defs/DynamicBoolean",
+              "description": "Whether it is on. Bind it to the data model to keep the setting there."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once per flip; its context gets 'value' added (true for on, false for off)."
+            }
+          },
+          "required": [
+            "component"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Slider": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Meta Horizon's Slider: a flat panel track under its caption, with the value on its handle, for an amount the user sets (e.g. 'Hours', 'Volume'). (Dial is the physical, 3D knob.) Its caption is yours: a few words naming the amount. Near: touch the track and slide along it. Far: point, pinch and drag along it. The value goes to where the hand is on the track, clicks at each step and is written as it moves (when bound); the action is sent once, when it is let go, with 'value' (a number) added to its context. Setting 'value' moves it visibly. Offer one for a single amount; for on or off use Toggle, for a choice of a few use Dialog. Key properties: label (required: the caption), value, min, max, step, action. User-Writable: value.",
+          "properties": {
+            "component": {
+              "const": "Slider"
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The caption, set by you: the amount, in a few words (e.g. 'Hours free tomorrow')."
+            },
+            "value": {
+              "$ref": "../common/common_types.json#/$defs/DynamicNumber",
+              "description": "The amount. Bind it to the data model to keep it there; it is kept between min and max, on a step."
+            },
+            "min": {
+              "type": "number",
+              "description": "The least it can be set to. Default 0."
+            },
+            "max": {
+              "type": "number",
+              "description": "The most it can be set to. Default min + 10 steps."
+            },
+            "step": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "How much each click changes it (e.g. 0.5 for half hours). Default 1, or a round step giving about ten clicks from min to max. At most 40 clicks from min to max (hands are not precise): a finer step is coarsened to a round one, so keep the range and step coarse."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once per move, when it is let go and the value changed; its context gets 'value' added."
+            }
+          },
+          "required": [
+            "component",
+            "label"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Dial": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A physical knob, for an amount the user sets by hand (e.g. 'Hours', 'Volume'): a 3D knob that stands out from what it is on. (Slider is Meta Horizon's flat panel slider.) Its caption is yours: a few words naming the amount. It sweeps from min (lower left) clockwise over the top to max (lower right), clicks at each step, and shows the value on a small screen in the middle of the knob. Near: grab the rim and turn the hand around it (or poke and slide round it). Far: point, pinch and drag sideways (right is more). The value is written as it turns (when bound), so anything showing the same path changes at once; the action is sent once, when it is let go, with 'value' (a number) added to its context. Setting 'value' turns the knob visibly. Offer one for a single amount; for on or off use Switch, for a choice of a few use Dialog. Key properties: label (required: the caption), value, min, max, step, action. User-Writable: value.",
+          "properties": {
+            "component": {
+              "const": "Dial"
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional words printed along the bottom of its face, as on a real knob: the amount, in a word or two (e.g. 'Volume'). Leave it out when what it sets is plain."
+            },
+            "value": {
+              "$ref": "../common/common_types.json#/$defs/DynamicNumber",
+              "description": "The amount. Bind it to the data model to keep it there; it is kept between min and max, on a step."
+            },
+            "min": {
+              "type": "number",
+              "description": "The least it can be set to. Default 0."
+            },
+            "max": {
+              "type": "number",
+              "description": "The most it can be set to. Default min + 10 steps."
+            },
+            "step": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "How much each click changes it (e.g. 0.5 for half hours). Default 1, or a round step giving about ten clicks from min to max. At most 40 clicks from min to max (hands are not precise): a finer step is coarsened to a round one, so keep the range and step coarse."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once per turn, when it is let go and the value changed; its context gets 'value' added."
+            }
+          },
+          "required": [
+            "component"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "ProgressBar": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "Meta Horizon's progress bar: shows a number against its limit, with its caption and the two as words ('5 of 6'). For anything with an amount and a limit: work done out of the total, time used out of the time there is. It only shows; nobody sets it by hand (for an amount the user sets, use Slider or Dial). Bind value and max to the data model (or to a function such as sum over a list), and it changes the moment the data does, with no message from you. Over its limit it is full and turns the warning colour, so it shows at once. Key properties: label (the caption), value (required), max (default 100). User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "ProgressBar"
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The caption, set by you: what it measures, in a few words (e.g. 'Hours used')."
+            },
+            "value": {
+              "$ref": "../common/common_types.json#/$defs/DynamicNumber",
+              "description": "How much there is (e.g. the hours used). Bind it to the data model, or to a function over it, so it stays right as cards move."
+            },
+            "max": {
+              "$ref": "../common/common_types.json#/$defs/DynamicNumber",
+              "description": "The limit it is measured against (e.g. the hours there are). Default 100, so a value alone reads as a percentage."
+            }
+          },
+          "required": [
+            "component",
+            "value"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Dialog": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A dialog (Meta Horizon's Dialog): a short-lived question with answer buttons. The one way to ask the user to confirm something or choose between a few options. A title, an optional line of body text, and a row of Meta Horizon buttons. Near: poke an answer. Far: point and pinch. Picking sends 'action' at once with 'value' (the answer's value) added to its context, and writes 'value' when it is bound. Without 'buttons' it offers a green 'Yes' (value 'yes') and a red 'No' (value 'no'). Say the question aloud too: the user may answer by voice instead. Key properties: title (required: the question), body, buttons, action (required), value. User-Writable: value.",
+          "properties": {
+            "component": {
+              "const": "Dialog"
+            },
+            "title": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The question, one short line (e.g. 'Delete these three cards?')."
+            },
+            "body": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional: one more line of explanation under the title (e.g. 'Three cards will go back to the table')."
+            },
+            "buttons": {
+              "type": "array",
+              "description": "The answers, 2 to 4, left to right. Default: Yes (positive) and No (negative).",
+              "minItems": 2,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "The words on the button, a few at most (e.g. 'Yes, delete them', 'Sunday')."
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "The answer's value, reported in the action's context and written to 'value' (e.g. 'yes', 'sunday')."
+                  },
+                  "variant": {
+                    "type": "string",
+                    "enum": [
+                      "primary",
+                      "secondary",
+                      "tertiary",
+                      "positive",
+                      "negative"
+                    ],
+                    "default": "secondary",
+                    "description": "Meta Horizon's button variants: 'primary' (the main action), 'secondary', 'tertiary' (borderless, the least emphasis), 'positive' (green: yes, go ahead) or 'negative' (red: no, or something destructive)."
+                  }
+                },
+                "required": [
+                  "label",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "value": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The picked value. Bind it to the data model to keep the answer there."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent when the user picks an answer; its context gets 'value' added (e.g. { \"about\": \"delete-cards\" } becomes { \"about\": \"delete-cards\", \"value\": \"yes\" })."
+            }
+          },
+          "required": [
+            "component",
+            "title",
+            "action"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Text": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A line or short paragraph of text. The headset sizes it from its variant (a heading is larger than body text) and from how far away it is placed, so it stays readable on a near table or a far wall. Key properties: text (required), variant. Display only.",
+          "properties": {
+            "component": {
+              "const": "Text"
+            },
+            "text": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The text to show. Plain text; keep it short."
+            },
+            "variant": {
+              "type": "string",
+              "description": "What the text is, from most to least prominent: h1, h2, h3, h4, h5, body (default) or caption. Sets its size; never give sizes yourself.",
+              "enum": [
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "body",
+                "caption"
+              ]
+            }
+          },
+          "required": [
+            "component",
+            "text"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Image": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A picture. The headset sizes it from its variant and from how far away it is placed. Key properties: url (required), variant, fit, description. Display only.",
+          "properties": {
+            "component": {
+              "const": "Image"
+            },
+            "url": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "The image URL (https, served with CORS)."
+            },
+            "variant": {
+              "type": "string",
+              "description": "How prominent the image is: icon, avatar, smallFeature, mediumFeature (default), largeFeature or header. Sets its size; never give sizes yourself.",
+              "enum": [
+                "icon",
+                "avatar",
+                "smallFeature",
+                "mediumFeature",
+                "largeFeature",
+                "header"
+              ]
+            },
+            "fit": {
+              "type": "string",
+              "description": "How the picture fills its box: contain (default, whole picture shown), cover (fills the box, may crop), fill (stretches), none or scale-down (as contain).",
+              "enum": [
+                "contain",
+                "cover",
+                "fill",
+                "none",
+                "scale-down"
+              ]
+            },
+            "description": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "What the image shows, for accessibility."
+            }
+          },
+          "required": [
+            "component",
+            "url"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

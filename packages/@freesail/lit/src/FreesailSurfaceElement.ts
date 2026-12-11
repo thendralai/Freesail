@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview FreesailSurfaceElement (<freesail-surface>)
  *
@@ -11,18 +13,20 @@
  * scoped `<style>` tag without fighting shadow-root style scoping.
  */
 
-import { LitElement, html, type TemplateResult } from 'lit';
+import { LitElement, html, nothing, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import {
   resolveTokens,
   tokensToCssVars,
   surfaceThemeToCssVars,
+  surfaceTitle,
 } from '@freesail/core';
 import type { SurfaceId, ComponentId, FreesailThemeProp, FreesailThemeMode, FreesailSurfaceTheme } from '@freesail/core';
 import { registry } from './registry.js';
 import { renderComponent } from './render-tree.js';
 import { SurfaceController, dispatchSurfaceAction } from './controllers.js';
 import { FREESAIL_LOGO_DATA_URI } from './logo.js';
+import { surfaceWindow } from './shelf.js';
 
 export type SurfaceTemplateFactory = () => TemplateResult;
 
@@ -75,6 +79,7 @@ export class FreesailSurfaceElement extends LitElement {
     loadingTemplate: { attribute: false },
     errorTemplate: { attribute: false },
     emptyTemplate: { attribute: false },
+    windowed: { type: Boolean },
   };
 
   /** The surface ID to render. */
@@ -87,6 +92,11 @@ export class FreesailSurfaceElement extends LitElement {
   errorTemplate: SurfaceTemplateFactory;
   /** Empty state template factory (surface exists but has no components). Defaults to the loading template. */
   emptyTemplate: SurfaceTemplateFactory;
+  /**
+   * Draw it in a window with minimize and delete buttons. Default (unset):
+   * the provider's `windowed`. Never for the app's own `__` surfaces.
+   */
+  windowed?: boolean;
 
   private readonly _surfaceController: SurfaceController;
 
@@ -103,6 +113,7 @@ export class FreesailSurfaceElement extends LitElement {
     return this;
   }
 
+
   override willUpdate(changed: Map<string, unknown>): void {
     if (changed.has('surfaceId')) {
       this._surfaceController.setSurfaceId(this.surfaceId);
@@ -117,9 +128,18 @@ export class FreesailSurfaceElement extends LitElement {
     return tokensToCssVars(tokens, mode);
   }
 
-  override render(): TemplateResult {
+  override render(): TemplateResult | typeof nothing {
     const { surface, context } = this._surfaceController;
     const developerThemeCssVars = this._developerThemeCssVars();
+
+    // Minimized: not drawn until the user (or the agent) restores it.
+    if (surface?.hiddenAt !== undefined) return nothing;
+
+    // In a window: the surface's title, minimize and delete, then the surface.
+    const inWindow = (this.windowed ?? context?.windowed ?? false) && !String(this.surfaceId).startsWith('__');
+    const framed = (content: TemplateResult): TemplateResult => inWindow && context && surface
+      ? surfaceWindow(context, this.surfaceId, surfaceTitle({ id: surface.id as string, rootId: surface.rootId as string | null, components: Array.from(surface.components.values()), dataModel: surface.dataModel }), content)
+      : content;
 
     // Loading state — context not resolved yet, or surface doesn't exist yet
     if (!context || !surface) {
@@ -128,13 +148,13 @@ export class FreesailSurfaceElement extends LitElement {
 
     // Empty state — surface exists but no components
     if (surface.components.size === 0 || !surface.rootId) {
-      return html`<div style=${styleMap({ flex: '1', minHeight: '0', ...developerThemeCssVars })}>${this.emptyTemplate()}</div>`;
+      return framed(html`<div style=${styleMap({ flex: '1', minHeight: '0', ...developerThemeCssVars })}>${this.emptyTemplate()}</div>`);
     }
 
     // Check if catalog is registered
     if (!registry.hasCatalog(surface.catalogId)) {
       console.error(`[Freesail] Catalog not registered: ${surface.catalogId}`);
-      return html`<div style=${styleMap({ flex: '1', minHeight: '0', ...developerThemeCssVars })}>${this.errorTemplate()}</div>`;
+      return framed(html`<div style=${styleMap({ flex: '1', minHeight: '0', ...developerThemeCssVars })}>${this.errorTemplate()}</div>`);
     }
 
     const dispatch = dispatchSurfaceAction(context, this.surfaceId);
@@ -142,6 +162,8 @@ export class FreesailSurfaceElement extends LitElement {
       context.surfaceManager.updateDataModel(this.surfaceId, path, value);
     };
 
+    // What it draws is recorded afresh, for moving things by hand and by the agent.
+    context.instances?.begin(this.surfaceId);
     const renderedTree = renderComponent(
       surface.rootId,
       surface.components,
@@ -149,7 +171,16 @@ export class FreesailSurfaceElement extends LitElement {
       surface.dataModel,
       surface.dataUpdateTimestamps,
       dispatch,
-      onDataChange
+      onDataChange,
+      undefined,
+      undefined,
+      {
+        surfaceId: this.surfaceId,
+        // A control's function call: run by the provider's runner, as the agent's are.
+        ...(context.functions ? { runFunction: (call, source, scopeData) => { context.functions!.run(this.surfaceId, call, { source, scopeData }); } } : {}),
+        ...(context.instances ? { instances: context.instances } : {}),
+        parentKey: null,
+      }
     );
 
     const rootComponent = surface.components.get('root' as ComponentId);
@@ -167,7 +198,7 @@ export class FreesailSurfaceElement extends LitElement {
       ...agentCssVars,
     };
 
-    return html`<div data-freesail-surface=${this.surfaceId} style=${styleMap(surfaceStyle)}>${renderedTree}</div>`;
+    return framed(html`<div data-freesail-surface=${this.surfaceId} style=${styleMap(surfaceStyle)}>${renderedTree}</div>`);
   }
 }
 

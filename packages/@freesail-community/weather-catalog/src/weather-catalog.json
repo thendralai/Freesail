@@ -146,7 +146,7 @@
         },
         {
           "type": "object",
-          "description": "A styled container with border and optional shadow. Two variants: 'raised' (default, elevated look with shadow and rounded corners) and 'flat' (no shadow, square corners, background matches the main surface). To make cards stretch to fill their parent's width, either set width to '100%' on the Card, or set align to 'stretch' on the parent Column. Key properties: child (required), variant ('raised'|'flat'), borderWeight (border thickness in px, default 1, 0 removes border), padding, width, height, align ('start'|'center'|'end'|'stretch', aligns children horizontally), justify ('start'|'center'|'end'|'between'|'around', distributes children vertically), zoomable. User-Writable: false.",
+          "description": "A styled container with border and optional shadow. Two variants: 'raised' (default, elevated look with shadow and rounded corners) and 'flat' (no shadow, square corners, background matches the main surface). To make cards stretch to fill their parent's width, either set width to '100%' on the Card, or set align to 'stretch' on the parent Column. Key properties: child (required), variant ('raised'|'flat'), borderWeight (border thickness in px, default 1, 0 removes border), padding, width, height, align ('start'|'center'|'end'|'stretch', aligns children horizontally), justify ('start'|'center'|'end'|'between'|'around', distributes children vertically), zoomable, moveScope, action. In a Slot (or with moveScope) the user can move it: drag it with a mouse, press and hold then drag on touch, or pick it up with Space and move it with the arrow keys; it goes into a Slot that takes it, and its data goes with it. User-Writable: false.",
           "properties": {
             "component": {
               "const": "Card"
@@ -199,6 +199,19 @@
             "child": {
               "$ref": "#/$defs/ComponentId",
               "description": "The ID of the single child component to be rendered inside the card. To display multiple elements, you MUST wrap them in a layout component (like Column or Row) and pass that container's ID here. Do NOT pass multiple IDs or a non-existent ID. Do NOT define the child component inline."
+            },
+            "moveScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global"
+              ],
+              "default": "local",
+              "description": "Where the user can move it: 'local' (into Slots on this surface) or 'global' (also into your other surfaces' Slots that accept from anywhere)."
+            },
+            "action": {
+              "$ref": "#/$defs/Action",
+              "description": "Sent once each time the user moves the card from one Slot into another (or to another place in its own), with 'move' added to the context: { from: { surfaceId, parent }, to: { surfaceId, parent, index } } (parent: the Slot's component id; index: its position there)."
             },
             "theme": {
               "$ref": "#/$defs/Theme",
@@ -1160,6 +1173,55 @@
         }
       },
       "additionalProperties": false
+    },
+    "Action": {
+      "description": "Defines an interaction handler that can either trigger a server-side event or execute a local client-side function.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Triggers a server-side event.",
+          "properties": {
+            "event": {
+              "type": "object",
+              "description": "The event to dispatch to the server.",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The name of the action to be dispatched to the server."
+                },
+                "context": {
+                  "type": "object",
+                  "description": "A JSON object containing the key-value pairs for the action context. Values can be literals or paths. Use literal values unless the value must be dynamically bound to the data model. Do NOT use paths for static IDs.",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/DynamicValue"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "event"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Executes a local client-side function.",
+          "properties": {
+            "functionCall": {
+              "$ref": "#/$defs/FunctionCall"
+            }
+          },
+          "required": [
+            "functionCall"
+          ],
+          "additionalProperties": false
+        }
+      ]
     },
     "anyComponent": {
       "oneOf": [

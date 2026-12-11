@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * Run this script to generate the base64 logo constant:
  *   npx tsx scripts/generate-logo-base64.ts

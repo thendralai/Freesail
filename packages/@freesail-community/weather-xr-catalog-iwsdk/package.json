@@ -1,0 +1,70 @@
+{
+  "name": "@freesail-community/weather-xr-catalog-iwsdk",
+  "version": "0.9.6",
+  "description": "Weather catalog for Freesail XR (IWSDK implementation): forecasts, conditions and alerts on Horizon Kit panels, with 3D weather icons",
+  "homepage": "https://www.freesail.ai",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "prepare:catalog": "freesail prepare catalog",
+    "build": "tsc",
+    "postbuild": "cp src/freesailconfig.json dist/ && cp src/weather-xr-catalog.json dist/",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist *.tsbuildinfo",
+    "test": "vitest run",
+    "prebuild": "freesail prepare catalog && freesail validate catalog && vitest run"
+  },
+  "keywords": [
+    "a2ui",
+    "freesail",
+    "catalog",
+    "weather",
+    "webxr",
+    "iwsdk",
+    "spatial"
+  ],
+  "peerDependencies": {
+    "@freesail/iwsdk": "^0.9.6",
+    "@iwsdk/core": "^1.0.1",
+    "@pmndrs/uikit": "^1.0.74",
+    "@pmndrs/uikit-horizon": "^1.0.74"
+  },
+  "dependencies": {
+    "@freesail/core": "^0.9.6",
+    "@freesail/xr": "^0.9.6",
+    "@freesail/xr-catalog-iwsdk": "^0.9.6"
+  },
+  "devDependencies": {
+    "@freesail/iwsdk": "^0.9.6",
+    "@iwsdk/core": "1.0.1",
+    "@pmndrs/uikit": "^1.0.77",
+    "@pmndrs/uikit-horizon": "^1.0.77",
+    "@types/three": "^0.181.0",
+    "vitest": "^4.0.18"
+  },
+  "author": {
+    "name": "Thendral AI Ltd",
+    "email": "support@thendral.ai",
+    "url": "https://www.thendral.ai"
+  },
+  "contributors": [
+    "Shanmugam Sudalaimuthu"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

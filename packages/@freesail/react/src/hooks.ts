@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Freesail React Hooks
  *
@@ -5,7 +7,7 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import type { SurfaceId, Surface, JsonPointer, ComponentId } from '@freesail/core';
+import type { SurfaceId, Surface, JsonPointer, ComponentId, ShelfItem } from '@freesail/core';
 import { useFreesailContext } from './context.js';
 import { getDataAtPath } from './utils.js';
 
@@ -49,11 +51,20 @@ export function useSurface(surfaceId: SurfaceId): Surface | undefined {
       }
     });
 
+    // Minimized or restored: drawn, or not.
+    const unsubHidden = surfaceManager.on('surfaceHiddenChanged', (changedId: SurfaceId) => {
+      if (changedId === surfaceId) {
+        const current = getSurface(surfaceId);
+        setSurface(current ? { ...current } : undefined);
+      }
+    });
+
     return () => {
       unsubCreate();
       unsubDelete();
       unsubComponents();
       unsubData();
+      unsubHidden();
     };
   }, [surfaceId, surfaceManager, getSurface]);
 
@@ -148,13 +159,70 @@ export function useSurfaces(): Surface[] {
       setSurfaces(surfaceManager.getAllSurfaces());
     });
 
+    const unsubHidden = surfaceManager.on('surfaceHiddenChanged', () => {
+      setSurfaces(surfaceManager.getAllSurfaces());
+    });
+
     return () => {
       unsubCreate();
       unsubDelete();
+      unsubHidden();
     };
   }, [surfaceManager]);
 
   return surfaces;
+}
+
+/**
+ * Hook to get the surfaces to show: all but the minimized ones.
+ */
+export function useVisibleSurfaces(): Surface[] {
+  const surfaces = useSurfaces();
+  return useMemo(() => surfaces.filter((s) => s.hiddenAt === undefined), [surfaces]);
+}
+
+/** What `useShelf` gives: the Minimized list, the recycle bin, and the user's actions on them. */
+export interface ShelfState {
+  /** Minimized surfaces, most recently minimized first. */
+  minimized: ShelfItem[];
+  /** The recycle bin, most recently deleted first. */
+  bin: ShelfItem[];
+  minimize: (surfaceId: SurfaceId | string) => boolean;
+  restore: (surfaceId: SurfaceId | string) => boolean;
+  /** Delete into the recycle bin. */
+  remove: (surfaceId: SurfaceId | string) => boolean;
+  restoreFromBin: (surfaceId: SurfaceId | string) => boolean;
+  /** Remove one from the bin for good. */
+  discard: (surfaceId: SurfaceId | string) => boolean;
+  clearBin: () => void;
+}
+
+const noShelf = (): boolean => false;
+
+/**
+ * Hook to minimize, delete and bring back the agent's surfaces, with the
+ * Minimized list and the recycle bin kept current.
+ */
+export function useShelf(): ShelfState {
+  const { shelf } = useFreesailContext();
+  const [lists, setLists] = useState(() => ({ minimized: shelf?.minimized() ?? [], bin: shelf?.bin() ?? [] }));
+
+  useEffect(() => {
+    if (!shelf) return;
+    const refresh = () => setLists({ minimized: shelf.minimized(), bin: shelf.bin() });
+    refresh();
+    return shelf.onChange(refresh);
+  }, [shelf]);
+
+  return useMemo((): ShelfState => ({
+    ...lists,
+    minimize: shelf ? (id: SurfaceId | string) => shelf.minimize(id) : noShelf,
+    restore: shelf ? (id: SurfaceId | string) => shelf.restore(id) : noShelf,
+    remove: shelf ? (id: SurfaceId | string) => shelf.delete(id) : noShelf,
+    restoreFromBin: shelf ? (id: SurfaceId | string) => shelf.restoreFromBin(id) : noShelf,
+    discard: shelf ? (id: SurfaceId | string) => shelf.discard(id) : noShelf,
+    clearBin: shelf ? () => shelf.clearBin() : () => {},
+  }), [lists, shelf]);
 }
 
 /**
@@ -178,4 +246,10 @@ export function useSessionId(): string | null {
   }, [transport]);
 
   return sessionId;
+}
+
+/** Whether the thread is open in another tab (this one has stopped), and "Use here" to take it back. */
+export function useThreadTab(): { elsewhere: boolean; useHere: () => void } {
+  const { threadElsewhere, useThreadHere } = useFreesailContext();
+  return { elsewhere: threadElsewhere ?? false, useHere: useThreadHere ?? (() => {}) };
 }

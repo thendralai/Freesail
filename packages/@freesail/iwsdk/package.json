@@ -1,0 +1,63 @@
+{
+  "name": "@freesail/iwsdk",
+  "version": "0.9.6",
+  "description": "Freesail XR renderer for the Immersive Web SDK (IWSDK): renders A2UI surfaces into a WebXR scene for VR/AR headsets",
+  "homepage": "https://www.freesail.ai",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "prebuild": "vitest run",
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "keywords": [
+    "a2ui",
+    "freesail",
+    "agent-driven ui",
+    "generative ui",
+    "ai agent",
+    "webxr",
+    "iwsdk",
+    "spatial"
+  ],
+  "peerDependencies": {
+    "@iwsdk/core": "^1.0.1"
+  },
+  "dependencies": {
+    "@freesail/core": "^0.9.6",
+    "@freesail/xr": "^0.9.6",
+    "@freesail/voice": "^0.9.6"
+  },
+  "devDependencies": {
+    "@iwsdk/core": "1.0.1",
+    "@types/three": "^0.181.0",
+    "vitest": "^4.0.18"
+  },
+  "author": {
+    "name": "Thendral AI Ltd",
+    "email": "support@thendral.ai",
+    "url": "https://www.thendral.ai"
+  },
+  "contributors": [
+    "Shanmugam Sudalaimuthu"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

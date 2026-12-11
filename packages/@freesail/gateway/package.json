@@ -22,7 +22,7 @@
   ],
   "scripts": {
     "prebuild": "vitest run",
-    "build": "tsc && cp src/system-prompt.md dist/system-prompt.md",
+    "build": "tsc && cp src/system-prompt.md src/system-prompt.page.md src/system-prompt.spatial.md dist/",
     "dev": "tsx watch src/cli.ts",
     "start": "node dist/cli.js",
     "test": "vitest run",
@@ -39,6 +39,7 @@
   "dependencies": {
     "@freesail/core": "^0.9.6",
     "@freesail/logger": "^0.9.6",
+    "@freesail/xr": "^0.9.6",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "ajv": "^8.12.0",
     "ajv-formats": "^3.0.1",

@@ -145,6 +145,39 @@
       ],
       "unevaluatedProperties": false
     },
+    "sum": {
+      "type": "object",
+      "description": "Adds up a list: its numbers, or with 'field', that field of each item (e.g. the effort of each task in a day's list). Anything that is not a number counts as 0; an empty or missing list is 0. Combine with gt/lte to compare a total with a limit, e.g. a day's tasks against the hours free.",
+      "properties": {
+        "call": {
+          "const": "sum"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "$ref": "../common/common_types.json#/$defs/DynamicValue",
+              "description": "The list (usually a data path), e.g. {\"path\": \"/days/mon\"}."
+            },
+            "field": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional. The field of each item to add, e.g. 'effort'. Without it, the items themselves are added."
+            }
+          },
+          "required": [
+            "values"
+          ]
+        },
+        "returnType": {
+          "const": "number"
+        }
+      },
+      "required": [
+        "call",
+        "args"
+      ],
+      "unevaluatedProperties": false
+    },
     "numeric": {
       "type": "object",
       "description": "Returns true if the numeric value satisfies the given constraints. Takes two arguments: the value and an object with optional 'min' and/or 'max' number properties. Example: numeric(value, {min: 0, max: 100}) returns true if value is between 0 and 100. Always returns a boolean.",
@@ -732,6 +765,54 @@
         },
         "returnType": {
           "const": "boolean"
+        }
+      },
+      "required": [
+        "call",
+        "args"
+      ],
+      "unevaluatedProperties": false
+    },
+    "moveComponent": {
+      "type": "object",
+      "allowedCallers": "rendererOrAgent",
+      "description": "Moves a Card, or one item of a list, into a Slot, under the same rules as a move by hand: what the Slot holds, its scopes and its room. The user sees it move. Name what moves with either 'component' (a fixed child's id) or 'item' (a list item's data path, e.g. '/tasks/0'). Returns the move, { from: { surfaceId, parent }, to: { surfaceId, parent, index } }, or one of these errors: not-accepted (the Slot does not take it), scope (not across surfaces), catalog, kind (a list item into fixed children, or the other way), full, id-clash, unknown-component, unknown-slot.",
+      "properties": {
+        "call": {
+          "const": "moveComponent"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string",
+              "description": "The id of the component to move (a fixed child). Give this or 'item'."
+            },
+            "item": {
+              "type": "string",
+              "description": "The data path of the list item to move, e.g. '/tasks/0'. Give this or 'component'."
+            },
+            "to": {
+              "type": "string",
+              "description": "The id of the Slot it goes into."
+            },
+            "toSurfaceId": {
+              "type": "string",
+              "description": "The surface that Slot is on, when it is not this one."
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Its position there, from 0. Default: at the end."
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "returnType": {
+          "const": "object"
         }
       },
       "required": [

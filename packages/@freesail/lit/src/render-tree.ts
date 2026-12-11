@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Lit Component Tree Renderer
  *
@@ -18,12 +20,17 @@ import {
   evaluateFunction,
   resolveActionContext,
   extractMeta,
+  describeInstance,
+  instanceKey,
+  type InstanceIndex,
+  type MoveDeclarations,
 } from '@freesail/core';
 import type {
   A2UIComponent,
   CatalogId,
   ComponentId,
   ChildList,
+  FunctionCall,
 } from '@freesail/core';
 import { registry, type FreesailComponentProps } from './registry.js';
 import { getDataAtPath } from './utils.js';
@@ -43,6 +50,21 @@ export type ActionDispatch = (
  */
 export type DataChangeDispatch = (path: string, value: unknown) => void;
 
+/** Runs a control's function call (`onFunctionCall`) on its surface. */
+export type FunctionCallRunner = (call: FunctionCall, sourceComponentId: ComponentId, scopeData: unknown) => void;
+
+/** What every instance is drawn with: its surface, the provider's runner and index, and its parent. */
+export interface RenderContext {
+  surfaceId: string;
+  runFunction?: FunctionCallRunner;
+  instances?: InstanceIndex;
+  parentKey: string | null;
+  /** What the parent's type accepts (a Slot takes Cards). */
+  parentAccepts?: readonly string[];
+  /** Set only for an instance made from a template: its item's data path. */
+  itemPath?: string;
+}
+
 /**
  * Renders a single A2UI component (and its descendants) to lit-html output.
  */
@@ -55,7 +77,8 @@ export function renderComponent(
   dispatch: ActionDispatch,
   onDataChange: DataChangeDispatch,
   scopeData?: unknown,
-  scopeBasePath?: string
+  scopeBasePath?: string,
+  ctx?: RenderContext
 ): TemplateResult | typeof nothing {
   const componentDef = components.get(componentId);
   if (!componentDef) {
@@ -68,6 +91,16 @@ export function renderComponent(
   if (!Component) {
     return unknownComponent(componentDef);
   }
+
+  // Its instance key, and what its children are drawn with.
+  const declarations = Component as unknown as MoveDeclarations;
+  const instance = instanceKey(String(componentId), scopeBasePath);
+  const childCtx: RenderContext | undefined = ctx
+    ? { surfaceId: ctx.surfaceId, ...(ctx.runFunction ? { runFunction: ctx.runFunction } : {}), ...(ctx.instances ? { instances: ctx.instances } : {}), parentKey: instance, ...(declarations.accepts ? { parentAccepts: declarations.accepts } : {}) }
+    : undefined;
+  const runFunction = ctx?.runFunction;
+  /** For a container: how many it holds. */
+  let held = 0;
 
   // Render children recursively.
   // Deliberately `undefined`, not lit's `nothing` sentinel: catalog components
@@ -89,7 +122,8 @@ export function renderComponent(
       dispatch,
       onDataChange,
       scopeData,
-      scopeBasePath
+      scopeBasePath,
+      childCtx
     );
   }
   // 2. Handle multiple standard children (Column, Row, List, etc.)
@@ -98,8 +132,9 @@ export function renderComponent(
 
     if (Array.isArray(childList)) {
       // Static array of child IDs
+      held = childList.length;
       children = childList.map((childId) =>
-        renderComponent(childId, components, catalogId, dataModel, dataUpdateTimestamps, dispatch, onDataChange, scopeData, scopeBasePath)
+        renderComponent(childId, components, catalogId, dataModel, dataUpdateTimestamps, dispatch, onDataChange, scopeData, scopeBasePath, childCtx)
       );
     } else if (typeof childList === 'object' && 'componentId' in childList) {
       // Template for dynamic children
@@ -112,6 +147,7 @@ export function renderComponent(
       const listData = getDataAtPath(dataModel, resolvedTemplatePath);
 
       if (Array.isArray(listData)) {
+        held = listData.length;
         children = repeat(
           listData,
           (itemData, index) => `${template.componentId}_${(itemData as any)?.id ?? index}`,
@@ -127,7 +163,8 @@ export function renderComponent(
               dispatch,
               onDataChange,
               itemData, // Pass item data as scope
-              itemBasePath // Absolute path for two-way binding
+              itemBasePath, // Absolute path for two-way binding
+              childCtx ? { ...childCtx, itemPath: itemBasePath } : undefined
             );
           }
         );
@@ -161,6 +198,11 @@ export function renderComponent(
     },
     onDataChange,
     onFunctionCall: (call) => {
+      // The provider's runner, as for the agent's calls: one writer for each effect.
+      if (runFunction) {
+        runFunction(call, componentDef.id, scopeData);
+        return;
+      }
       const result = evaluateFunction(call, dataModel, catalogId, registry, scopeData);
       if (!isFreesailSideEffect(result)) return;
       if (result._effect === 'dataModelUpdate') {
@@ -175,6 +217,27 @@ export function renderComponent(
     },
   };
 
+  // Recorded for moving it, or into it; its element marked for the drag (core's rules).
+  let drag: Record<string, string> = {};
+  if (ctx?.instances) {
+    const drawn = describeInstance({
+      surfaceId: ctx.surfaceId,
+      componentId: String(componentId),
+      type: componentDef.component,
+      key: instance,
+      parentKey: ctx.parentKey,
+      ...(ctx.itemPath !== undefined ? { path: ctx.itemPath } : {}),
+      props: cleanProps,
+      declarations,
+      ...(ctx.parentAccepts ? { parentAccepts: ctx.parentAccepts } : {}),
+      held,
+      action: (componentDef as Record<string, unknown>)['action'],
+      sendAction: (name, context) => { void props.onAction?.(name, context); },
+    });
+    ctx.instances.record(ctx.surfaceId, instance, drawn.instance);
+    drag = drawn.attrs;
+  }
+
   let rendered: TemplateResult;
   try {
     rendered = Component(props);
@@ -187,7 +250,9 @@ export function renderComponent(
   // Use a wrapper div with display:contents so that data attributes
   // stay on a real DOM element instead of leaking as props into the
   // rendered component's own markup.
-  const taggedRendered = html`<div data-freesail-component=${componentDef.component} data-freesail-id=${componentId} style="display:contents">${rendered}</div>`;
+  const taggedRendered = html`<div data-freesail-component=${componentDef.component} data-freesail-id=${componentId}
+    data-fs-surface=${drag['data-fs-surface'] ?? nothing} data-fs-key=${drag['data-fs-key'] ?? nothing} data-fs-parent=${drag['data-fs-parent'] ?? nothing}
+    ?data-fs-movable=${'data-fs-movable' in drag} ?data-fs-container=${'data-fs-container' in drag} style="display:contents">${rendered}</div>`;
   // --------------------------------------------------
 
   // Apply layout properties (weight, width, height) using a wrapper div.

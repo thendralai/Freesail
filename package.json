@@ -7,10 +7,10 @@
     "clean": "npm run clean --workspaces --if-present",
     "sync": "node scripts/sync-versions.js",
     "verify:catalog-parity": "node scripts/check-catalog-schema-parity.js",
-    "build:core": "npm run build -w @freesail/logger && npm run build -w @freesail/core && npm run build -w @freesail/react && npm run build -w @freesail/lit",
-    "build:cli": "npm run build:cli -w freesail",
+    "build:core": "npm run build -w @freesail/logger && npm run build -w @freesail/core && npm run build -w @freesail/voice && npm run build -w @freesail/xr && npm run build -w @freesail/react && npm run build -w @freesail/lit && npm run build -w @freesail/iwsdk && npm run build -w @freesail/assistant-iwsdk",
+    "build:cli": "npm run build:cli -w freesail && node scripts/link-cli.js",
     "build:sdk": "npm run build -w freesail && npm run build -w @freesail/gateway && npm run build -w @freesail/agent-runtime",
-    "build:catalogs": "npm run build -w @freesail/standard-catalog && npm run build -w @freesail/standard-catalog-lit && npm run build -w @freesail/chat-catalog && npm run build -w @freesail-community/weather-catalog",
+    "build:catalogs": "npm run build -w @freesail/standard-catalog && npm run build -w @freesail/standard-catalog-lit && npm run build -w @freesail/chat-catalog && npm run build -w @freesail-community/weather-catalog && npm run build -w @freesail/xr-catalog-iwsdk && npm run build -w @freesail-community/weather-xr-catalog-iwsdk",
     "build": "npm run sync && npm run build:core && npm run build:cli && npm run build:catalogs && npm run build:sdk",
     "clean:publish": "rm -rf publish && mkdir publish",
     "pack:all": "npm run clean:publish && npm run pack:packages",
@@ -50,5 +50,8 @@
   "dependencies": {
     "@langchain/google-genai": "^2.1.20",
     "vite": "^8.0.7"
+  },
+  "overrides": {
+    "three": "npm:super-three@0.181.0"
   }
 }

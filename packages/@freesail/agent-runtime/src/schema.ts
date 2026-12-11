@@ -1,9 +1,24 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { z } from 'zod';
 
 /**
  * Convert a JSON Schema property to a Zod type.
  */
 function propertyToZod(prop: Record<string, unknown>): z.ZodTypeAny {
+  // Unions (e.g. zod's `.nullish()` and `z.union` as emitted by the gateway). Without this a
+  // union became z.unknown(), so the model saw a parameter with no shape and some models
+  // (OpenAI-compatible ones in particular) left it out entirely.
+  const union = (prop['anyOf'] ?? prop['oneOf']) as Array<Record<string, unknown>> | undefined;
+  if (Array.isArray(union)) {
+    // A null branch only says the field may be null; optional fields can simply be omitted,
+    // and a simpler schema is accepted by more providers.
+    const branches = union.filter((b) => b['type'] !== 'null').map(propertyToZod);
+    if (branches.length === 0) return z.null();
+    if (branches.length === 1) return branches[0]!;
+    return z.union(branches as [z.ZodTypeAny, z.ZodTypeAny, ...z.ZodTypeAny[]]);
+  }
+
   const type = prop['type'] as string | undefined;
 
   switch (type) {

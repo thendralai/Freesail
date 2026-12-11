@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Freesail React - Type Definitions
  *
@@ -49,4 +51,6 @@ export {
   isFreesailSideEffect,
   dispatchAction,
   setComponentState,
+  // A catalog's moveComponent names a move; the client makes it (core's move rules).
+  moveRequest,
 } from '@freesail/core';

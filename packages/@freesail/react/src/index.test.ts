@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { describe, it, expect } from 'vitest';
 import * as CoreExports from '@freesail/core';
 import * as ReactUIExports from './index.js';

@@ -1,0 +1,56 @@
+{
+  "name": "@freesail/xr",
+  "version": "0.9.6",
+  "description": "Freesail XR: the platform-neutral foundation for headset renderers: the host, placement, comfort and sizing, the spatial model, the renderer walk, gestures and interaction rules. 2D apps never need it.",
+  "homepage": "https://www.freesail.ai",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "prebuild": "vitest run",
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "keywords": [
+    "a2ui",
+    "freesail",
+    "spatial",
+    "xr",
+    "vr",
+    "ar",
+    "agentic ui"
+  ],
+  "dependencies": {
+    "@freesail/core": "^0.9.6",
+    "@freesail/voice": "^0.9.6"
+  },
+  "devDependencies": {
+    "vitest": "^4.0.18"
+  },
+  "author": {
+    "name": "Thendral AI Ltd",
+    "email": "support@thendral.ai",
+    "url": "https://www.thendral.ai"
+  },
+  "contributors": [
+    "Shanmugam Sudalaimuthu"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

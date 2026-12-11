@@ -17,10 +17,18 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "freesail": ["../../packages/freesail/src"],
-      "@freesail/core": ["../../packages/@freesail/core/src"],
-      "@freesail/lit": ["../../packages/@freesail/lit/src"],
-      "@freesail/standard-catalog-lit": ["../../packages/@freesail/standard-catalog-lit/src"]
+      "freesail": [
+        "../../packages/freesail/src"
+      ],
+      "@freesail/core": [
+        "../../packages/@freesail/core/src"
+      ],
+      "@freesail/lit": [
+        "../../packages/@freesail/lit/src"
+      ],
+      "@freesail/standard-catalog-lit": [
+        "../../packages/@freesail/standard-catalog-lit/src"
+      ]
     }
   },
   "include": [

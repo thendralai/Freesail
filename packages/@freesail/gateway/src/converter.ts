@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Catalog Converter
  *
@@ -591,6 +593,7 @@ export function generateCatalogPrompt(catalog: Catalog): string {
       const ret = returnType ? ` → ${returnType}` : '';
       lines.push(`**${funcName}**${sig}${ret}`);
       if (func.description) lines.push(`  ${func.description}`);
+      if (agentMayCall(catalog, funcName)) lines.push('  You can call it yourself with `invoke_catalog_function`.');
       lines.push('');
     }
   }
@@ -772,7 +775,8 @@ export function generateCatalogIndex(catalog: Catalog): string {
     lines.push('');
     for (const [name, func] of funcEntries) {
       const desc = func.description ? ` — ${func.description.split('.')[0]}` : '';
-      lines.push(`- **${name}**${desc}`);
+      const own = agentMayCall(catalog, name) ? ' (you can call it with `invoke_catalog_function`)' : '';
+      lines.push(`- **${name}**${desc}${own}`);
     }
     lines.push('');
   }
@@ -1031,6 +1035,27 @@ const functionValidators = new Map<string, ValidateFunction>();
 // Tracks which catalog IDs have been registered as AJV schemas
 const registeredCatalogs = new Set<string>();
 
+/** Content of each catalog id the caches above (and the detail caches) were built from. */
+const catalogFingerprints = new Map<string, string>();
+
+/**
+ * Forget everything cached for a catalog id when a client registers different
+ * content under it (a catalog updated without restarting the gateway), so
+ * validation and component details follow the new schema. A no-op when the
+ * content is unchanged.
+ */
+export function refreshCatalogCaches(catalog: Catalog): void {
+  const id = catalog.catalogId;
+  const fingerprint = JSON.stringify(catalog);
+  const previous = catalogFingerprints.get(id);
+  catalogFingerprints.set(id, fingerprint);
+  if (previous === undefined || previous === fingerprint) return;
+  for (const cache of [componentValidators, functionValidators, componentDetailCache, componentRefsCache, functionDetailCache]) {
+    for (const key of [...cache.keys()]) if (key.startsWith(`${id}:`)) cache.delete(key);
+  }
+  if (registeredCatalogs.delete(id)) ajv.removeSchema(id);
+}
+
 function ensureCatalogRegistered(catalog: Catalog): string {
   const uri = catalog.catalogId;
   if (!registeredCatalogs.has(uri)) {
@@ -1204,6 +1229,32 @@ export function validateComponent(
   }
 
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Whether the agent may call a catalog function itself, with
+ * invoke_catalog_function: its `allowedCallers` is `rendererOrAgent`. Left
+ * out, it is `rendererOnly`: only the renderer calls it, for a component.
+ */
+export function agentMayCall(catalog: Catalog, funcName: string): boolean {
+  return (catalog.functions?.[funcName] as { allowedCallers?: unknown } | undefined)?.allowedCallers === 'rendererOrAgent';
+}
+
+/**
+ * Validates a function call ({ call, args }) against the catalog's schema for
+ * that function, as components are validated.
+ */
+export function validateFunctionCall(
+  catalog: Catalog,
+  call: string,
+  args: Record<string, unknown> | undefined
+): { valid: boolean; errors: string[] } {
+  if (!catalog.functions?.[call]) return { valid: false, errors: [`Unknown function: ${call}`] };
+  const validator = getFunctionValidator(catalog, call);
+  if (!validator) return { valid: false, errors: [`Could not build validator for function: ${call}`] };
+  const value = { call, args: args ?? {} };
+  if (validator(value)) return { valid: true, errors: [] };
+  return { valid: false, errors: simplifyAjvErrors(validator.errors ?? [], value, catalog) };
 }
 
 // Zod schemas for runtime validation

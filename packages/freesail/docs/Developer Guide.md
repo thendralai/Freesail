@@ -532,11 +532,11 @@ When a user interacts with a component, the SDK sends an **Action** back through
 
 ## 7. Running the Full Stack
 
-The easiest way to run everything is with the provided script:
+The easiest way to run everything is with the provided script. Put a model provider's key in `example/agent/.env` first (copy `example/agent/.env.example`; Claude by default, or OpenAI or Gemini with `LLM_PROVIDER`):
 
 ```bash
-export GOOGLE_API_KEY=your-api-key
-cd example && bash run-all.sh
+example/run-all.sh                    # the React app
+UI_APP=lit-app example/run-all.sh     # the Lit app instead
 ```
 
 This starts three independent processes:
@@ -544,18 +544,8 @@ This starts three independent processes:
 | Process | URL | Purpose |
 |---------|-----|---------|
 | Gateway | `http://localhost:3001` (A2UI), `http://127.0.0.1:3000` (MCP) | Bridge between agent and UI |
-| Agent | `http://localhost:3002` | AI agent with health endpoint |
-| UI | `http://localhost:5173` | Vite React dev server (`example/react-app`) |
-
-To try the Lit renderer instead, run the Lit example app's own dev server alongside the gateway/agent (it isn't part of `run-all.sh`):
-
-```bash
-npm run dev -w freesail-lit-example
-```
-
-| Process | URL | Purpose |
-|---------|-----|---------|
-| UI (Lit) | `http://localhost:5174` | Vite Lit dev server (`example/lit-app`) |
+| Agent | (no port of its own) | The example agent (`example/agent`), connected to the gateway's MCP |
+| UI | `http://localhost:5173` (React) or `http://localhost:5174` (Lit) | Vite dev server (`example/react-app` or `example/lit-app`) |
 
 ---
 

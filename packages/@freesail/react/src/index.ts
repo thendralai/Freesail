@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Freesail React - Public API
  */
@@ -18,8 +20,23 @@ export {
   useAction,
   useConnectionStatus,
   useSurfaces,
+  useVisibleSurfaces,
   useSessionId,
+  useShelf,
+  useThreadTab,
+  type ShelfState,
 } from './hooks.js';
+
+// Windows, the Minimized tray and the recycle bin
+export {
+  SurfaceWindow,
+  FreesailMinimized,
+  FreesailRecycleBin,
+  FreesailThreadElsewhere,
+  type FreesailMinimizedProps,
+  type FreesailRecycleBinProps,
+  type FreesailThreadElsewhereProps,
+} from './shelf.js';
 
 // Registry
 export {
@@ -39,6 +56,7 @@ export {
   isFreesailSideEffect,
   setComponentState,
   dispatchAction,
+  moveRequest,
 } from './types.js';
 
 // Re-export core types for convenience
@@ -49,6 +67,8 @@ export type {
   A2UIComponent,
   Surface,
   SurfaceManager,
+  SurfaceShelf,
+  ShelfItem,
 } from '@freesail/core';
 
 // Theme

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { logger } from '@freesail/logger';
 
@@ -13,9 +15,10 @@ Always respond conversationally AND create UI when appropriate.`;
  * @param mcpClient The connected MCP Client instance
  * @returns The resolved system prompt string or a default fallback
  */
-export async function fetchFreesailSystemPrompt(mcpClient: Client): Promise<string> {
+export async function fetchFreesailSystemPrompt(mcpClient: Client, sessionId?: string): Promise<string> {
   try {
-    const result = await mcpClient.getPrompt({ name: 'a2ui_system' });
+    // With a session, the gateway gives the prompt for that session's kind of client (a page, a headset).
+    const result = await mcpClient.getPrompt({ name: 'a2ui_system', ...(sessionId ? { arguments: { sessionId } } : {}) });
     const prompt = result.messages
       .map((m: any) => {
         if (typeof m.content === 'string') return m.content;

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Session Manager
  *
@@ -12,16 +14,26 @@ import {
   type UpstreamMessage,
   type A2UIClientCapabilities,
   type A2UIComponent,
+  type ClientRenderer,
 } from '@freesail/core';
 import { writeFileSync, existsSync, statSync } from 'fs';
 import { join } from 'path';
 import { createLogger } from '@freesail/logger';
+import type { ThreadGrants } from './identity.js';
 
 const logger = createLogger(['freesail', 'session']);
 // Sub-loggers for surface events — filterable independently via --log-filter
 const agentSurfaceLogger  = createLogger(['freesail', 'session', 'agent-surface']);
 const clientSurfaceLogger = createLogger(['freesail', 'session', 'client-surface']);
-import { generateCatalogPrompt, generateCatalogIndex, prewarmCatalogDetailCache, type Catalog } from './converter.js';
+import { generateCatalogPrompt, generateCatalogIndex, prewarmCatalogDetailCache, refreshCatalogCaches, type Catalog } from './converter.js';
+
+/** What a client returns for get_spatial_model. */
+export interface SpatialModelResponse {
+  model?: Record<string, unknown>;
+  /** A camera photo, base64. */
+  image?: { mimeType: string; data: string };
+  error?: string;
+}
 
 /** Extract the surfaceId embedded in any DownstreamMessage variant. */
 function getSurfaceId(message: DownstreamMessage): string | null {
@@ -30,8 +42,10 @@ function getSurfaceId(message: DownstreamMessage): string | null {
     ?? m.updateComponents?.surfaceId
     ?? m.updateDataModel?.surfaceId
     ?? m.deleteSurface?.surfaceId
+    ?? m.updateSurface?.surfaceId
     ?? m.getDataModel?.surfaceId
     ?? m.getComponentTree?.surfaceId
+    ?? m.invokeFunction?.surfaceId
     ?? null;
 }
 
@@ -44,6 +58,39 @@ function getSurfaceId(message: DownstreamMessage): string | null {
  *              reconnects before the timer expires. Downstream writes are rejected.
  */
 export type SessionState = 'connected' | 'suspended';
+
+/**
+ * The thread a session continues: named by the client when it connects (it
+ * keeps the id), with its time zone and locale for the thread's stamps.
+ */
+/** A client's answer to invokeFunction: the function's value, or why it could not run. */
+export interface FunctionResponse {
+  ok: boolean;
+  value?: unknown;
+  /** A short code (e.g. `not-accepted`, `unknown-function`). */
+  error?: string;
+}
+
+export interface SessionThread {
+  id: string;
+  timeZone?: string;
+  locale?: string;
+}
+
+/** What `claim_session` tells the agent about the session's thread; `grant` lets it use the entity store. */
+/** The signed-in (or anonymous) user a session belongs to. */
+export interface SessionIdentity {
+  user: string;
+  org: string;
+  /** The identity service's session id. */
+  sid: string;
+  /** Anonymous, or kept with a passkey. */
+  kind?: 'anonymous' | 'passkey';
+}
+
+export interface ClaimedThread extends SessionThread {
+  grant?: string;
+}
 
 /**
  * Represents a client session.
@@ -66,6 +113,10 @@ export interface ClientSession {
   capabilities: A2UIClientCapabilities | null;
   /** User context injected by a reverse proxy (e.g. nginx) via X-User-Context header */
   userContext: Record<string, unknown> | null;
+  /** The thread this session continues (a conversation that resumes across sessions), if the client named one. */
+  thread: SessionThread | null;
+  /** Who the session belongs to, when identity is on (from the verified session cookie). */
+  identity: SessionIdentity | null;
   /** Session creation timestamp */
   createdAt: number;
   /** Last activity timestamp */
@@ -96,7 +147,7 @@ export interface SessionManagerEvents {
  * Session manager configuration.
  */
 export interface SessionManagerOptions {
-  /** Session timeout in ms (default: 30 minutes) */
+  /** How long a session whose connection dropped may sit without activity, ms (default: 30 minutes). A connected session never times out. */
   sessionTimeout?: number;
   /** Cleanup interval in ms (default: 1 minute) */
   cleanupInterval?: number;
@@ -106,9 +157,15 @@ export interface SessionManagerOptions {
   catalogLogDir?: string;
   /** Maximum number of sessions an agent can claim at once (default: 1). null = unlimited. */
   maxSessionsPerAgent?: number | null;
+  /**
+   * Signs the thread grant given to the agent that claims a session with a
+   * thread (see identity.ts), for a thread store to check. Default: none,
+   * and no grant is given.
+   */
+  threadGrants?: ThreadGrants | null;
 }
 
-const DEFAULT_OPTIONS: Required<Omit<SessionManagerOptions, 'catalogLogDir' | 'maxSessionsPerAgent'>> = {
+const DEFAULT_OPTIONS: Required<Omit<SessionManagerOptions, 'catalogLogDir' | 'maxSessionsPerAgent' | 'threadGrants'>> = {
   sessionTimeout: 30 * 60 * 1000,
   cleanupInterval: 60 * 1000,
   reconnectGracePeriod: 180 * 1000,
@@ -148,20 +205,29 @@ export class SessionManager {
 
   private pendingDataModelRequests: Map<string, { resolve: (data: Record<string, unknown>) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
   private pendingComponentTreeRequests: Map<string, { resolve: (data: { components: A2UIComponent[]; rootId: string | null }) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
+  // get_spatial_model: keyed by request id. The snapshot passes through and is never stored.
+  private pendingSpatialModelRequests: Map<string, { sessionId: string; resolve: (data: SpatialModelResponse) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
+  private spatialRequestCounter = 0;
+  // invoke_catalog_function is a round trip too: the client runs the function and answers.
+  private pendingFunctionRequests: Map<string, { sessionId: string; resolve: (data: FunctionResponse) => void; timer: ReturnType<typeof setTimeout> }> = new Map();
+  private functionRequestCounter = 0;
 
   private agentBindings: Map<string, AgentBinding> = new Map();
   private sessionToAgent: Map<string, string> = new Map();
   private sessionEventListeners: Map<keyof SessionManagerEvents, Array<(...args: any[]) => void>> = new Map();
-  private options: Required<Omit<SessionManagerOptions, 'catalogLogDir' | 'maxSessionsPerAgent'>>;
+  private options: Required<Omit<SessionManagerOptions, 'catalogLogDir' | 'maxSessionsPerAgent' | 'threadGrants'>>;
   private catalogLogDir: string | undefined;
   private readonly maxSessionsPerAgent: number | null;
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
   private pendingReconnects: Map<string, ReturnType<typeof setTimeout>> = new Map();
 
+  private readonly threadGrants: ThreadGrants | null;
+
   constructor(options: SessionManagerOptions = {}) {
-    const { catalogLogDir, maxSessionsPerAgent, ...rest } = options;
+    const { catalogLogDir, maxSessionsPerAgent, threadGrants, ...rest } = options;
     this.options = { ...DEFAULT_OPTIONS, ...rest };
     this.catalogLogDir = catalogLogDir;
+    this.threadGrants = threadGrants ?? null;
     this.maxSessionsPerAgent = maxSessionsPerAgent === undefined ? null : maxSessionsPerAgent;
     this.startCleanup();
   }
@@ -183,6 +249,8 @@ export class SessionManager {
       catalogIds: new Set(),
       capabilities: capabilities ?? null,
       userContext: userContext ?? null,
+      identity: null,
+      thread: null,
       createdAt: Date.now(),
       lastActivity: Date.now(),
     };
@@ -207,6 +275,12 @@ export class SessionManager {
     this.enqueueAction(id, connectEvent);
 
     return session;
+  }
+
+  /** The renderer the session's client declared (`capabilities.renderer`), when it names one. */
+  rendererOf(sessionId: string): ClientRenderer | undefined {
+    const r = this.sessions.get(sessionId)?.capabilities?.renderer as Partial<ClientRenderer> | undefined;
+    return r && typeof r.name === 'string' && typeof r.kind === 'string' ? { name: r.name, kind: r.kind } : undefined;
   }
 
   /**
@@ -262,6 +336,8 @@ export class SessionManager {
     const session = this.sessions.get(sessionId);
 
     for (const catalog of catalogs) {
+      // An updated catalog under the same id replaces the old one everywhere, caches included.
+      refreshCatalogCaches(catalog);
       this.catalogStore.set(catalog.catalogId, catalog);
       if (session) {
         session.catalogIds.add(catalog.catalogId);
@@ -774,6 +850,11 @@ export class SessionManager {
     return true;
   }
 
+  /** The surface's catalog, unless it already has one (set by create_surface). */
+  rememberCatalog(surfaceId: SurfaceId, catalogId: string): void {
+    if (!this.surfaceToCatalog.has(surfaceId)) this.surfaceToCatalog.set(surfaceId, catalogId);
+  }
+
   /**
    * Remove a surface from its session.
    */
@@ -908,7 +989,37 @@ export class SessionManager {
    * Bind an agent to a client session (claim it).
    * A session can only be claimed by one agent at a time.
    */
-  claimSession(agentId: string, sessionId: string): { success: boolean; error?: string } {
+  /** The thread the session continues, as the client named it on connecting (or null). */
+  setThread(sessionId: string, thread: SessionThread | null): void {
+    const session = this.sessions.get(sessionId);
+    if (session) session.thread = thread;
+  }
+
+  /** Who the session belongs to (from its verified session cookie), or null without identity. */
+  setIdentity(sessionId: string, identity: SessionIdentity | null): void {
+    const session = this.sessions.get(sessionId);
+    if (session) session.identity = identity;
+  }
+
+  /** The thread the session continues, or null (none, or no such session). */
+  getThread(sessionId: string): SessionThread | null {
+    return this.sessions.get(sessionId)?.thread ?? null;
+  }
+
+  getIdentity(sessionId: string): SessionIdentity | null {
+    return this.sessions.get(sessionId)?.identity ?? null;
+  }
+
+  /** What the claiming agent is told about the session's thread, with a grant if grants are signed (naming the user, with identity on). */
+  private claimedThread(session: ClientSession): ClaimedThread | undefined {
+    const thread = session.thread;
+    if (!thread) return undefined;
+    const grants = this.threadGrants;
+    const who = session.identity ? { user: session.identity.user, org: session.identity.org, ...(session.identity.kind ? { userKind: session.identity.kind } : {}) } : {};
+    return grants ? { ...thread, grant: grants.sign({ thread: thread.id, session: session.id, ...(thread.timeZone ? { timeZone: thread.timeZone } : {}), ...(thread.locale ? { locale: thread.locale } : {}), ...who }) } : { ...thread };
+  }
+
+  claimSession(agentId: string, sessionId: string): { success: boolean; error?: string; thread?: ClaimedThread } {
     const session = this.sessions.get(sessionId);
     if (!session) return { success: false, error: `Session ${sessionId} not found` };
 
@@ -940,7 +1051,8 @@ export class SessionManager {
     binding.sessionIds.add(sessionId);
     this.sessionToAgent.set(sessionId, agentId);
 
-    return { success: true };
+    const thread = this.claimedThread(session);
+    return thread ? { success: true, thread } : { success: true };
   }
 
   /**
@@ -1168,6 +1280,91 @@ export class SessionManager {
   }
 
   // ==========================================================================
+  // Spatial Model Request/Response
+  // ==========================================================================
+
+  /** Whether the session's client can put surfaces away and bring them back (a headset renderer). */
+  canHideSurfaces(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.capabilities?.['hiddenSurfaces'] === true;
+  }
+
+  /** Whether the session's client can describe its room (a headset renderer). */
+  hasSpatialModel(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.capabilities?.['spatialModel'] === true;
+  }
+
+  /**
+   * Ask the client for a snapshot of its spatial model (room, position, gaze,
+   * hands, camera photo: each only if the user allows it). Resolves when the
+   * client answers with __get_spatial_model_response. Nothing is kept.
+   */
+  requestSpatialModel(sessionId: string, include: string[] | undefined, timeoutMs = 10_000, focus?: string): Promise<SpatialModelResponse> {
+    if (!this.sessions.get(sessionId)) {
+      return Promise.reject(new Error(`Session ${sessionId} not found`));
+    }
+    const requestId = `spatial_${++this.spatialRequestCounter}_${Date.now().toString(36)}`;
+    const message = {
+      version: A2UI_VERSION,
+      getSpatialModel: { requestId, ...(include ? { include } : {}), ...(focus ? { focus } : {}) },
+    } as DownstreamMessage;
+    if (!this.sendToSession(sessionId, message)) {
+      return Promise.reject(new Error(`Failed to send getSpatialModel request to session ${sessionId}: client connection may be lost`));
+    }
+    return new Promise<SpatialModelResponse>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingSpatialModelRequests.delete(requestId);
+        reject(new Error('Timed out waiting for the spatial model from the client'));
+      }, timeoutMs);
+      this.pendingSpatialModelRequests.set(requestId, { sessionId, resolve, timer });
+    });
+  }
+
+  /** Resolve a pending spatial model request; false if there is none for this session. */
+  resolveSpatialModelRequest(sessionId: string | undefined, requestId: string, data: SpatialModelResponse): boolean {
+    const pending = this.pendingSpatialModelRequests.get(requestId);
+    if (!pending || (sessionId && pending.sessionId !== sessionId)) return false;
+    clearTimeout(pending.timer);
+    this.pendingSpatialModelRequests.delete(requestId);
+    pending.resolve(data);
+    return true;
+  }
+
+  /**
+   * Ask the client to run a catalog function the agent may call (allowedCallers rendererOrAgent) on a
+   * surface. Resolves with its answer (`ok` and `value`, or `error`).
+   */
+  requestFunction(sessionId: string, surfaceId: SurfaceId, call: string, args: Record<string, unknown> | undefined, timeoutMs = 10_000): Promise<FunctionResponse> {
+    if (!this.sessions.get(sessionId)) {
+      return Promise.reject(new Error(`Session ${sessionId} not found`));
+    }
+    const requestId = `fn_${++this.functionRequestCounter}_${Date.now().toString(36)}`;
+    const message = {
+      version: A2UI_VERSION,
+      invokeFunction: { requestId, surfaceId, call, ...(args ? { args } : {}) },
+    } as DownstreamMessage;
+    if (!this.sendToSession(sessionId, message)) {
+      return Promise.reject(new Error(`Failed to send invokeFunction request to session ${sessionId}: client connection may be lost`));
+    }
+    return new Promise<FunctionResponse>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingFunctionRequests.delete(requestId);
+        reject(new Error(`Timed out waiting for the client to run ${call}`));
+      }, timeoutMs);
+      this.pendingFunctionRequests.set(requestId, { sessionId, resolve, timer });
+    });
+  }
+
+  /** Resolve a pending function request; false if there is none for this session. */
+  resolveFunctionRequest(sessionId: string | undefined, requestId: string, data: FunctionResponse): boolean {
+    const pending = this.pendingFunctionRequests.get(requestId);
+    if (!pending || (sessionId && pending.sessionId !== sessionId)) return false;
+    clearTimeout(pending.timer);
+    this.pendingFunctionRequests.delete(requestId);
+    pending.resolve(data);
+    return true;
+  }
+
+  // ==========================================================================
   // Private Methods
   // ==========================================================================
 
@@ -1182,7 +1379,10 @@ export class SessionManager {
     const stale: string[] = [];
 
     for (const [id, session] of this.sessions) {
-      if (now - session.lastActivity > this.options.sessionTimeout) {
+      // A live connection is never stale, however quiet: someone may be looking at the
+      // surfaces for half an hour without a word. Only a session whose connection has gone
+      // is removed (its reconnect grace period normally removes it first).
+      if (session.state !== 'connected' && now - session.lastActivity > this.options.sessionTimeout) {
         stale.push(id);
       }
     }

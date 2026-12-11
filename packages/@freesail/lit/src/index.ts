@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Freesail Lit - Public API
  */
@@ -15,6 +17,9 @@ export {
 // Surface Element
 export { FreesailSurfaceElement, type SurfaceTemplateFactory } from './FreesailSurfaceElement.js';
 
+// Windows, the Minimized tray and the recycle bin
+export { surfaceWindow, FreesailMinimizedElement, FreesailRecycleBinElement, FreesailThreadElsewhereElement } from './shelf.js';
+
 // Context
 export { freesailContext, type FreesailContextValue } from './context.js';
 
@@ -25,6 +30,7 @@ export {
   ConnectionStatusController,
   SurfacesController,
   SessionIdController,
+  ShelfController,
   dispatchSurfaceAction,
   type ActionDispatch,
 } from './controllers.js';
@@ -57,6 +63,8 @@ export type {
   A2UIComponent,
   Surface,
   SurfaceManager,
+  SurfaceShelf,
+  ShelfItem,
 } from '@freesail/core';
 
 // Theme

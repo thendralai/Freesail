@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Standard Catalog Functions
  *
@@ -6,7 +8,7 @@
  * runtime function map.
  */
 
-import { setComponentState, type FunctionImplementation } from '@freesail/core';
+import { moveRequest, setComponentState, type FunctionImplementation } from '@freesail/core';
 
 // =============================================================================
 // Validation Functions
@@ -63,6 +65,21 @@ export const numeric: FunctionImplementation = (value: unknown, constraints: { m
 export const email: FunctionImplementation = (value: unknown) => {
   if (typeof value !== 'string') return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+};
+
+/**
+ * Adds up a list: its numbers, or one numeric field of each item (e.g. the
+ * effort of each task on a day). Anything that is not a number counts as 0.
+ */
+export const sum: FunctionImplementation = (values: unknown, field?: unknown) => {
+  const items = Array.isArray(values) ? values : values && typeof values === 'object' ? Object.values(values as object) : [];
+  let total = 0;
+  for (const item of items) {
+    const v = typeof field === 'string' && field && item && typeof item === 'object' ? (item as Record<string, unknown>)[field] : item;
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+    if (Number.isFinite(n)) total += n;
+  }
+  return total;
 };
 
 // =============================================================================
@@ -212,6 +229,13 @@ export const openUrl: FunctionImplementation = (url: unknown) => {
   }
 };
 
+/**
+ * Stands on its own (the agent calls it with invoke_catalog_function): names
+ * a move into a Slot; the client makes it under the rules of a move by hand.
+ */
+export const moveComponent: FunctionImplementation = (component: unknown, item: unknown, to: unknown, toSurfaceId: unknown, index: unknown) =>
+  moveRequest({ component, item, to, toSurfaceId, index });
+
 export const show: FunctionImplementation = (componentId: unknown) => {
   if (typeof componentId !== 'string') return undefined;
   return {
@@ -233,6 +257,7 @@ export const standardCatalogFunctions: Record<string, FunctionImplementation> = 
   regex,
   checkLength,
   getLength,
+  sum,
   numeric,
   email,
   formatString,
@@ -251,6 +276,7 @@ export const standardCatalogFunctions: Record<string, FunctionImplementation> = 
   gte,
   lt,
   lte,
+  moveComponent,
   show,
   hide,
 };

@@ -1,10 +1,12 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
- * @fileoverview Example Lit Application using Freesail
+ * @fileoverview A basic Lit application using Freesail
  *
- * This example shows how to integrate Freesail into a Lit / Web Components
- * application to enable AI agents to drive the UI using the A2UI v0.9 protocol.
- * Mirrors example/react-app/src/App.tsx, scoped to @freesail/standard-catalog-lit
- * (chat-catalog and weather-catalog have no Lit port yet).
+ * An agent builds the UI (A2UI v0.9) beside a chat, in Web Components. One
+ * conversation, kept in this browser: its surfaces come back on the next
+ * visit. Mirrors example/react-app, with @freesail/standard-catalog-lit
+ * (the chat is this app's own element: the chat catalog has no Lit port yet).
  */
 
 import { LitElement, html, type TemplateResult } from 'lit';
@@ -16,6 +18,7 @@ import {
   type CatalogDefinition,
 } from '@freesail/lit';
 import { StandardCatalog } from '@freesail/standard-catalog-lit';
+import { storedThreadId, type TransportThread } from '@freesail/core';
 import './app-header.js';
 import './app-surfaces.js';
 import './app-chat.js';
@@ -57,6 +60,9 @@ const customThemeProps: Partial<FreesailThemeTokens> = {
   bgRaised: '#fff1f2', // Rose 50
   radiusMd: '0px', // Square corners for demonstration
 };
+
+/** The one conversation this browser keeps (its id, made the first time). */
+const THREAD: TransportThread = { id: storedThreadId('freesail.basic.thread') };
 
 export class AppRootElement extends LitElement {
   static override properties = {
@@ -102,6 +108,8 @@ export class AppRootElement extends LitElement {
     return html`
       <div style=${styleMap({ display: 'flex', flexDirection: 'column', height: '100vh', fontFamily: 'system-ui, -apple-system, sans-serif' })}>
         <freesail-provider
+          windowed
+          .transportOptions=${{ thread: THREAD }}
           .theme=${activeTheme}
           .catalogs=${ALL_CATALOGS}
           .onConnectionChange=${(connected: boolean) => console.log('Connection status:', connected)}
@@ -111,6 +119,7 @@ export class AppRootElement extends LitElement {
             <lit-app-chat></lit-app-chat>
             <div style=${styleMap({ flex: '1', padding: '20px', overflow: 'auto', backgroundColor: 'var(--freesail-bg, #f8fafc)', color: 'var(--freesail-text-foreground, #0f172a)' })}>
               <lit-app-header .themeMode=${this.themeMode} .fontSize=${this.fontSize}></lit-app-header>
+              <freesail-thread-elsewhere></freesail-thread-elsewhere>
               <main>
                 <lit-app-surfaces></lit-app-surfaces>
               </main>

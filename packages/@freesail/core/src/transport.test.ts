@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Transport session-handshake tests.
  *
@@ -7,7 +9,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { A2UITransport, type SessionStartInfo } from './transport.js';
+import { A2UITransport, connectUrl, storedThreadId, type SessionStartInfo } from './transport.js';
 import type { UpstreamMessage } from './protocol.js';
 
 /** Minimal EventSource stand-in that lets a test drive open/message/error by hand. */
@@ -277,5 +279,73 @@ describe('A2UITransport session handshake', () => {
     // A gateway that speaks SSE but not the Freesail handshake must not strand the queue.
     await vi.advanceTimersByTimeAsync(2100);
     expect(posted).toHaveLength(1);
+  });
+});
+
+describe('A2UITransport environment provider', () => {
+  it('attaches the environment block to every action', async () => {
+    const { transport } = connectTransport();
+    FakeEventSource.latest.open();
+    FakeEventSource.latest.sendConnected('session-a');
+
+    let selected = 'card_1';
+    transport.setEnvironmentProvider(() => ({
+      device: { profile: 'quest-3s', input: ['hands'], voice: true },
+      anchorTargets: [{ id: 'user' }, { id: 'table-1', kind: 'table' }],
+      selected,
+    }));
+
+    await transport.sendAction('cards', 'cardDropped', 'card_1', { slot: 'thu' });
+    selected = 'card_2';
+    await transport.sendAction('cards', 'cardDropped', 'card_2', { slot: 'fri' });
+
+    const actions = posted.map((b) => JSON.parse(b).action).filter((a) => a?.name === 'cardDropped');
+    expect(actions).toHaveLength(2);
+    expect(actions[0].environment.anchorTargets).toEqual([{ id: 'user' }, { id: 'table-1', kind: 'table' }]);
+    expect(actions[0].environment.selected).toBe('card_1');
+    expect(actions[1].environment.selected).toBe('card_2');
+  });
+
+  it('sends no environment without a provider (2D clients)', async () => {
+    const { transport } = connectTransport();
+    FakeEventSource.latest.open();
+    FakeEventSource.latest.sendConnected('session-a');
+
+    await transport.sendAction('main', 'click', 'btn', {});
+    transport.setEnvironmentProvider(() => undefined);
+    await transport.sendAction('main', 'click', 'btn', {});
+
+    const actions = posted.map((b) => JSON.parse(b).action).filter((a) => a?.name === 'click');
+    expect(actions).toHaveLength(2);
+    for (const a of actions) expect('environment' in a).toBe(false);
+  });
+});
+
+describe('connectUrl: the session to resume and the thread to continue', () => {
+  it('names the thread with its time zone and locale, and the session when resuming', () => {
+    expect(connectUrl('https://gw/sse', null, undefined)).toBe('https://gw/sse');
+    expect(connectUrl('https://gw/sse', 's 1', undefined)).toBe('https://gw/sse?sessionId=s+1');
+    expect(connectUrl('https://gw/sse', 's1', { id: 'thread-abc123', timeZone: 'Europe/London', locale: 'en-GB' }))
+      .toBe('https://gw/sse?sessionId=s1&thread=thread-abc123&tz=Europe%2FLondon&locale=en-GB');
+  });
+
+  it('takes the time zone from the browser when not given', () => {
+    const url = new URL(connectUrl('https://gw/sse', null, { id: 'thread-abc123' }));
+    expect(url.searchParams.get('tz')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+});
+
+describe('storedThreadId: the thread a browser keeps', () => {
+  it('is made once and kept', () => {
+    const kept = new Map<string, string>();
+    const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } };
+    const id = storedThreadId('harbour.thread', store);
+    expect(id).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
+    expect(storedThreadId('harbour.thread', store)).toBe(id);
+  });
+
+  it('still gives an id when storage is blocked', () => {
+    const store = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    expect(storedThreadId('k', store)).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
   });
 });

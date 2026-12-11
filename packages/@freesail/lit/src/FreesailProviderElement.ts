@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview FreesailProviderElement (<freesail-provider>)
  *
@@ -23,8 +25,18 @@ import {
   isDeleteSurfaceMessage,
   isGetDataModelMessage,
   isGetComponentTreeMessage,
+  isInvokeFunctionMessage,
+  FunctionRunner,
+  InstanceIndex,
+  DragController,
   resolveTokens,
   tokensToCssVars,
+  SurfaceShelf,
+  browserThreadSupport,
+  type ThreadSupport,
+  SURFACES_RESTORED,
+  surfacesRestoredContext,
+  ensureSurfaceWindowStyles,
 } from '@freesail/core';
 import type {
   SurfaceManager,
@@ -43,9 +55,12 @@ import type {
   FreesailContextValue,
   FreesailThemeProp,
   FreesailThemeMode,
+  BroughtBack,
+  OnSurfacesRestore,
+  OnSurfacesSaved,
 } from '@freesail/core';
 import { freesailContext } from './context.js';
-import { registerCatalog, type FreesailComponent } from './registry.js';
+import { registerCatalog, registry, type FreesailComponent } from './registry.js';
 import type { CatalogDefinition } from './types.js';
 
 function debounce<T extends (...args: unknown[]) => void>(fn: T, ms: number): (...args: Parameters<T>) => void {
@@ -118,6 +133,10 @@ export class FreesailProviderElement extends LitElement {
     theme: { attribute: false },
     catalogs: { attribute: false },
     transportOptions: { attribute: false },
+    windowed: { type: Boolean },
+    onSurfacesRestore: { attribute: false },
+    onSurfacesSaved: { attribute: false },
+    threadSupport: { attribute: false },
     additionalCapabilities: { attribute: false },
     onConnectionChange: { attribute: false },
     onSessionInvalidated: { attribute: false },
@@ -152,6 +171,34 @@ export class FreesailProviderElement extends LitElement {
   /** Additional transport options. */
   transportOptions?: Partial<Omit<TransportOptions, 'gateway' | 'capabilities' | 'name'>>;
   /**
+   * Draw each of the agent's surfaces in a small window with minimize and
+   * delete buttons. Minimized surfaces are listed by `<freesail-minimized>`,
+   * deleted ones go to the recycle bin (`<freesail-recycle-bin>`), and the
+   * agent may minimize and restore surfaces too. Default false.
+   */
+  windowed: boolean;
+  /**
+   * With a thread (`transportOptions.thread`), the agent's surfaces and the
+   * recycle bin are kept in this browser under the thread and brought back in
+   * a new session. This is the app's say over them on the way back, before
+   * they are shown and the agent hears of it: return the surfaces to show, and
+   * notes for the agent on what changed.
+   */
+  onSurfacesRestore?: OnSurfacesRestore;
+  /**
+   * The thread's surfaces were saved in this browser: the app may keep them
+   * elsewhere too, such as with the thread on the server
+   * (Freesail Pro's `keepSurfacesOnServer`, in `@freesail-pro/threads`).
+   */
+  onSurfacesSaved?: OnSurfacesSaved;
+  /**
+   * How threads are continued (see ThreadSupport in @freesail/core): a keeper
+   * for the thread's surfaces and recycle bin, and one live tab per thread.
+   * Used only with a thread (`transportOptions.thread`). Default: this
+   * browser's (`browserThreadSupport`); null keeps nothing between sessions.
+   */
+  threadSupport?: ThreadSupport | null;
+  /**
    * Extra capability key/values merged into the standard catalog list
    * advertised to the agent on every upstream message.
    */
@@ -178,8 +225,22 @@ export class FreesailProviderElement extends LitElement {
 
   /** Surface manager instance, created once for the lifetime of this element. */
   readonly surfaceManager: SurfaceManager;
+  /** Minimize, delete to the recycle bin, and bring back the agent's surfaces. */
+  readonly shelf: SurfaceShelf;
+  /** Catalog functions, run as every renderer runs them: a control's function call and the agent's (invoke_catalog_function). */
+  readonly functions: FunctionRunner;
+  /** What the surfaces drew, recorded as they draw, for moving things by hand and by the agent. */
+  readonly instances = new InstanceIndex();
+  /** Moving things by hand: one drag controller for the page's surfaces (core's, as every 2D renderer has). */
+  private _drag: DragController | null = null;
+  private _forgetDeleted: (() => void) | null = null;
 
   private _transport: A2UITransport | null = null;
+  /** The thread the transport was made for (a new one in `transportOptions` switches). */
+  private _threadId: string | undefined;
+  /** The thread is open in another tab: this one has stopped until "Use here". */
+  private _threadElsewhere = false;
+  private _useHere: (() => void) | null = null;
   private _connected = false;
   private _agentDeleted = new Set<string>();
   private _providerKey: string | null = null;
@@ -190,7 +251,20 @@ export class FreesailProviderElement extends LitElement {
     super();
     this.gateway = '';
     this.catalogs = [];
+    this.windowed = false;
     this.surfaceManager = createSurfaceManager();
+    this.shelf = new SurfaceShelf(this.surfaceManager, {
+      sendAction: (surfaceId, actionName, context) => { void this._transport?.sendAction(surfaceId, actionName, '__system' as ComponentId, context); },
+      sendError: (surfaceId, code, message) => { void this._transport?.sendError(surfaceId, code, message); },
+      register: (surfaceId, catalogId) => this._transport?.registerSurface(surfaceId, catalogId, true),
+    });
+    // Actions a function sends carry the data model as a control's do.
+    this.functions = new FunctionRunner({
+      manager: this.surfaceManager,
+      functions: registry,
+      instances: this.instances,
+      sendAction: (surfaceId, name, source, context) => { void this._sendAction(surfaceId, name, source, context); },
+    });
     this._contextProvider = new ContextProvider(this, {
       context: freesailContext,
       initialValue: this._buildContextValue(),
@@ -206,11 +280,20 @@ export class FreesailProviderElement extends LitElement {
     this._registerCatalogs();
     this._applyTheme();
     this._connectTransport();
+    this._drag = new DragController({ manager: this.surfaceManager, instances: this.instances });
+    this._drag.attach();
+    // A deleted surface's things can't be moved: forget what it drew (never on an element's
+    // disconnect: moving an element in the page disconnects it while its surface is still shown).
+    this._forgetDeleted = this.surfaceManager.on('surfaceDeleted', (surfaceId: SurfaceId) => this.instances.forget(String(surfaceId)));
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._disconnectTransport();
+    this._drag?.dispose();
+    this._drag = null;
+    this._forgetDeleted?.();
+    this._forgetDeleted = null;
   }
 
   override updated(changed: Map<string, unknown>): void {
@@ -220,6 +303,20 @@ export class FreesailProviderElement extends LitElement {
     }
     if (changed.has('theme')) {
       this._applyTheme();
+    }
+    if (changed.has('windowed')) {
+      if (this.windowed) ensureSurfaceWindowStyles();
+      this._pushCapabilities();
+      this._contextProvider.setValue(this._buildContextValue());
+    }
+    // Another thread: start afresh on a session of it, with its surfaces brought back.
+    if (changed.has('transportOptions') && this._transport && this.transportOptions?.thread?.id !== this._threadId) {
+      this._stopTransport();
+      this.surfaceManager.clearSurfaces();
+      this.shelf.loadBin([]);
+      this.shelf.reset();
+      this._threadElsewhere = false;
+      this._connectTransport();
     }
   }
 
@@ -237,8 +334,10 @@ export class FreesailProviderElement extends LitElement {
   private _buildCapabilities(): A2UIClientCapabilities | undefined {
     const catalogIds = this.catalogs.map((d) => d.namespace as CatalogId);
     const hasExtra = this.additionalCapabilities && Object.keys(this.additionalCapabilities).length > 0;
-    if (catalogIds.length === 0 && !hasExtra) return undefined;
-    return { catalogs: catalogIds, ...this.additionalCapabilities };
+    if (catalogIds.length === 0 && !hasExtra && !this.windowed) return undefined;
+    // In windows, the user can minimize surfaces: so can the agent (update_surface's `hidden`).
+    // The renderer, so the gateway gives the agent the prompt for a page.
+    return { catalogs: catalogIds, ...this.additionalCapabilities, renderer: { name: 'lit', kind: 'page' }, ...(this.windowed ? { hiddenSurfaces: true } : {}) };
   }
 
   private _pushCapabilities(): void {
@@ -276,6 +375,10 @@ export class FreesailProviderElement extends LitElement {
     mountedProviderKeys.add(providerKey);
     this._providerKey = providerKey;
 
+    // Listen again: an earlier disconnect's surfaceManager.dispose() dropped the shelf's listeners.
+    const detachShelf = this.shelf.attach();
+    const shelf = this.shelf;
+
     const transport = createTransport({
       gateway: this.gateway,
       name: this.name,
@@ -286,8 +389,60 @@ export class FreesailProviderElement extends LitElement {
     const { surfaceManager } = this;
     const agentDeleted = this._agentDeleted;
 
+    // With a thread, the agent's surfaces and the recycle bin are kept under it in this
+    // browser, and brought back in a new session of it.
+    const threadId = this.transportOptions?.thread?.id;
+    this._threadId = threadId;
+    const support = this.threadSupport === undefined ? browserThreadSupport() : this.threadSupport;
+    // Quiet while the thread is in another tab: what this tab drops isn't the user's doing.
+    let quiet = false;
+    // One live tab per thread: opened in another tab, it moves there; "Use here" takes it back, on a
+    // new session that starts from what the thread kept (the other tab kept it up to date).
+    const tab = threadId && support?.tab
+      ? support.tab(threadId, {
+        onElsewhere: () => {
+          quiet = true;
+          const sid = transport.sessionId;
+          if (sid) {
+            try {
+              sessionStorage.removeItem(`freesail_surfaces_${sid}`);
+              sessionStorage.removeItem(`freesail_bin_${sid}`);
+            } catch { /* storage unavailable */ }
+          }
+          transport.disconnect(true);
+          surfaceManager.clearSurfaces();
+          shelf.loadBin([]);
+          shelf.reset();
+          this._threadElsewhere = true;
+          this._contextProvider.setValue(this._buildContextValue());
+          this.dispatchEvent(new CustomEvent('freesail-thread-elsewhere', { bubbles: true, composed: true }));
+        },
+      })
+      : null;
+    this._useHere = tab
+      ? () => {
+        quiet = false;
+        this._threadElsewhere = false;
+        this._contextProvider.setValue(this._buildContextValue());
+        tab.claim();
+        transport.connect();
+      }
+      : null;
+    const keeper = threadId && support
+      ? support.keeper({
+        threadId,
+        rendersCatalog: (catalogId) => this.catalogs.some((d) => d.namespace === catalogId),
+        onSurfacesRestore: (surfaces, now) => this.onSurfacesRestore?.(surfaces, now) ?? { surfaces },
+        onSurfacesSaved: (thread, surfaces, kept) => this.onSurfacesSaved?.(thread, surfaces, kept),
+      })
+      : null;
+
     // Handle incoming messages
     transport.on('message', (message: DownstreamMessage) => {
+      if (isInvokeFunctionMessage(message)) {
+        this.functions.answer(message.invokeFunction, transport);
+        return;
+      }
       if (isGetDataModelMessage(message)) {
         const { surfaceId } = message.getDataModel;
         const surface = surfaceManager.getSurface(surfaceId as any);
@@ -322,6 +477,8 @@ export class FreesailProviderElement extends LitElement {
         );
         return;
       }
+      // Minimizing at the agent's word, and its changes to surfaces the user deleted.
+      if (shelf.intercept(message)) return;
       void handleMessage(message, surfaceManager, agentDeleted, transport, {
         onBeforeCreateSurface: this.onBeforeCreateSurface,
         onBeforeUpdateComponents: this.onBeforeUpdateComponents,
@@ -332,11 +489,13 @@ export class FreesailProviderElement extends LitElement {
 
     // Notify agent when a surface is deleted client-side (e.g. disconnect cleanup)
     const unsubSurfaceDeleted = surfaceManager.on('surfaceDeleted', (surfaceId: SurfaceId) => {
+      if (quiet) return;
       if (agentDeleted.delete(surfaceId as string)) {
         // Agent-initiated delete — don't echo back
         return;
       }
-      transport.sendAction(surfaceId, 'surface_deleted', '__system' as ComponentId, { surfaceId, reason: 'client' });
+      // Deleted by the user, it is in their recycle bin.
+      transport.sendAction(surfaceId, 'surface_deleted', '__system' as ComponentId, { surfaceId, reason: 'client', ...(shelf.inBin(surfaceId) ? { bin: true } : {}) });
     });
 
     // When a surface has no components after the orphan timeout,
@@ -347,20 +506,6 @@ export class FreesailProviderElement extends LitElement {
         'surface_cleanup_reminder',
         '__system' as ComponentId,
         { surfaceId, message: `Surface ${String(surfaceId)} has no components. You may have forgotten to call update_components, or a previous attempt to update components may have failed. Use the surface or delete it if it is no longer needed.` }
-      );
-    });
-
-    // When orphan components are detected, remind the agent to wire them up
-    const unsubOrphanComponents = surfaceManager.on('orphanComponents', (surfaceId: SurfaceId, componentIds: ComponentId[]) => {
-      transport.sendAction(
-        surfaceId,
-        'orphan_components_reminder',
-        '__system' as ComponentId,
-        {
-          surfaceId,
-          componentIds,
-          message: `These components in surface '${String(surfaceId)}' are not reachable from root and won't render: ${componentIds.join(', ')}. Did you forget to wire them to a parent component? Please update the parent to include them, or ignore if this was intentional.`,
-        }
       );
     });
 
@@ -381,15 +526,17 @@ export class FreesailProviderElement extends LitElement {
     // survives page refresh. Debounced to avoid flooding on rapid dataModel updates.
     const saveSurfaceState = debounce(() => {
       const sid = transport.sessionId;
-      if (!sid) return;
+      if (!sid || quiet) return;
+      const snapshot = surfaceManager.snapshot();
+      const bin = shelf.binSnapshot();
       try {
-        sessionStorage.setItem(
-          `freesail_surfaces_${sid}`,
-          JSON.stringify(surfaceManager.snapshot())
-        );
+        sessionStorage.setItem(`freesail_surfaces_${sid}`, JSON.stringify(snapshot));
+        sessionStorage.setItem(`freesail_bin_${sid}`, JSON.stringify(bin));
       } catch {
         // sessionStorage unavailable (SSR, quota exceeded) — fail silently
       }
+      // Kept under the thread only while connected: not the clearing when the connection goes.
+      if (keeper && this._connected) keeper.save(snapshot, bin);
     }, 300);
 
     // Claim every surface that actually exists, whoever created it. Surfaces the agent
@@ -398,13 +545,16 @@ export class FreesailProviderElement extends LitElement {
     // action that arrives with no session header is discarded by the gateway.
     // Registration is deduped and deferred until the session ID is known.
     const unsubRegisterSurface = surfaceManager.on('surfaceCreated', (surface) => {
-      transport.registerSurface(surface.id);
+      // With its catalog: one brought back (from storage or the recycle bin) wasn't created in this session.
+      transport.registerSurface(surface.id, surface.catalogId);
     });
 
     const unsubSaveCreated   = surfaceManager.on('surfaceCreated',    saveSurfaceState);
     const unsubSaveUpdated   = surfaceManager.on('componentsUpdated', saveSurfaceState);
     const unsubSaveDataModel = surfaceManager.on('dataModelUpdated',  saveSurfaceState);
     const unsubSaveDeleted   = surfaceManager.on('surfaceDeleted',    saveSurfaceState);
+    const unsubSaveHidden    = surfaceManager.on('surfaceHiddenChanged', saveSurfaceState);
+    const unsubSaveShelf     = shelf.onChange(saveSurfaceState);
 
     // When session starts, restore surface state from sessionStorage, then register catalog schemas.
     transport.on('sessionStart', (sessionId: string, info?: SessionStartInfo) => {
@@ -418,6 +568,7 @@ export class FreesailProviderElement extends LitElement {
         if (info.previousSessionId) {
           try {
             sessionStorage.removeItem(`freesail_surfaces_${info.previousSessionId}`);
+            sessionStorage.removeItem(`freesail_bin_${info.previousSessionId}`);
           } catch {
             // Storage unavailable — the orphaned snapshot dies with the tab anyway.
           }
@@ -432,26 +583,39 @@ export class FreesailProviderElement extends LitElement {
         );
       }
 
+      let back: BroughtBack | null = null;
       try {
         const saved = sessionStorage.getItem(`freesail_surfaces_${sessionId}`);
         if (saved) {
           const snapshots = JSON.parse(saved) as SerializedSurface[];
           surfaceManager.restore(snapshots);
+          const bin = sessionStorage.getItem(`freesail_bin_${sessionId}`);
+          if (bin) shelf.loadBin(JSON.parse(bin));
+        } else if (keeper) {
+          // A new session of the thread: the surfaces from last time (minimized ones still
+          // minimized) and the recycle bin come back.
+          back = keeper.bringBack(surfaceManager, shelf);
         }
       } catch {
         // Corrupt storage or SSR — start fresh
       }
 
+      // Once the gateway knows the catalogs, tell the agent what came back (it did not make
+      // these surfaces in this session: it updates them rather than making them again).
+      const announce = () => {
+        const told = back ? surfacesRestoredContext(back) : null;
+        if (told) void transport.sendAction('__system' as SurfaceId, SURFACES_RESTORED, '__system' as ComponentId, told);
+      };
       const schemas = this.catalogs
         .map((def) => def.schema)
         .filter((s) => s && Object.keys(s).length > 0);
-
       if (schemas.length > 0) {
         transport.registerCatalogs(schemas).then((ok: boolean) => {
-          if (ok) {
-            console.log('[Freesail] Catalogs registered with gateway');
-          }
-        });
+          if (ok) console.log('[Freesail] Catalogs registered with gateway');
+          announce();
+        }, announce);
+      } else {
+        announce();
       }
     });
 
@@ -469,22 +633,40 @@ export class FreesailProviderElement extends LitElement {
     this._transport = transport;
     this._contextProvider.setValue(this._buildContextValue());
 
+    tab?.claim();
     transport.connect();
 
     this._unsubscribers = [
-      unsubSurfaceDeleted, unsubOrphan, unsubOrphanComponents, unsubError,
+      unsubSurfaceDeleted, unsubOrphan, unsubError,
       unsubSaveCreated, unsubSaveUpdated, unsubSaveDataModel, unsubSaveDeleted,
-      unsubRegisterSurface,
+      unsubSaveHidden, unsubSaveShelf,
+      unsubRegisterSurface, detachShelf,
+      () => { tab?.dispose(); this._useHere = null; },
     ];
   }
 
+  /** Take the thread back from the other tab ("Use here"). */
+  useThreadHere(): void {
+    this._useHere?.();
+  }
+
+  /** Whether the thread is open in another tab (this one has stopped). */
+  get threadElsewhere(): boolean {
+    return this._threadElsewhere;
+  }
+
   private _disconnectTransport(): void {
+    this._stopTransport();
+    this.surfaceManager.dispose();
+  }
+
+  /** Stop listening and close the connection, keeping the surface manager's own listeners (its controllers'). */
+  private _stopTransport(): void {
     if (this._providerKey) mountedProviderKeys.delete(this._providerKey);
     for (const unsub of this._unsubscribers) unsub();
     this._unsubscribers = [];
     this._transport?.disconnect();
     this._transport = null;
-    this.surfaceManager.dispose();
   }
 
   // Send action callback (v0.9 format)
@@ -519,6 +701,12 @@ export class FreesailProviderElement extends LitElement {
       sendAction: this._sendAction,
       getSurface: (surfaceId: SurfaceId) => this.surfaceManager.getSurface(surfaceId),
       isConnected: this._connected,
+      shelf: this.shelf,
+      windowed: this.windowed,
+      threadElsewhere: this._threadElsewhere,
+      useThreadHere: () => this.useThreadHere(),
+      functions: this.functions,
+      instances: this.instances,
     };
   }
 }

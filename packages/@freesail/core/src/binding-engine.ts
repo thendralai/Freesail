@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Freesail Binding Engine
  *
@@ -200,6 +202,18 @@ export function resolveDataBindings(
 // Function Evaluation
 // =============================================================================
 
+/** How a function call is evaluated. */
+export interface EvaluateOptions {
+  /**
+   * Let an implementation's error (its own, or a nested call's in its
+   * arguments) reach the caller, instead of logging it and giving
+   * `undefined`. Bindings leave it off, so one bad function never breaks
+   * drawing; the function runner turns it on, so the agent hears `failed`
+   * rather than a value of null (29 Nov 2026).
+   */
+  throwOnError?: boolean;
+}
+
 /**
  * Evaluate a function call.
  */
@@ -208,7 +222,8 @@ export function evaluateFunction(
   dataModel: Record<string, unknown>,
   catalogId: CatalogId,
   registry: FunctionLookup,
-  scopeData?: unknown
+  scopeData?: unknown,
+  options: EvaluateOptions = {},
 ): unknown {
   const functionName = call.call;
   const funcImpl = registry.getFunction(catalogId, functionName);
@@ -234,16 +249,17 @@ export function evaluateFunction(
     if (paramNames && hasNonNumericKeys) {
       // Build a lookup from the entries
       const argMap = new Map(entries);
-      // Reorder: first pull args matching declared param names in order,
-      // then append any extra keys not in paramNames
+      // Reorder: each declared param in its own position (undefined when left
+      // out, so a later one never slides into an earlier one's place), then
+      // any extra keys not in paramNames
       const ordered: unknown[] = [];
       const used = new Set<string>();
       for (const name of paramNames) {
-        if (argMap.has(name)) {
-          ordered.push(argMap.get(name));
-          used.add(name);
-        }
+        ordered.push(argMap.get(name));
+        if (argMap.has(name)) used.add(name);
       }
+      // Params left out at the end are not passed at all, as before.
+      while (ordered.length > 0 && ordered[ordered.length - 1] === undefined && !argMap.has(paramNames[ordered.length - 1]!)) ordered.pop();
       // Append remaining keys not in paramNames (preserves insertion order)
       for (const [key, value] of entries) {
         if (!used.has(key)) {
@@ -276,7 +292,7 @@ export function evaluateFunction(
 
   const args = rawArgs.map(arg => {
     if (isFunctionCall(arg)) {
-      return evaluateFunction(arg, dataModel, catalogId, registry, scopeData);
+      return evaluateFunction(arg, dataModel, catalogId, registry, scopeData, options);
     }
     if (isDataBindingObject(arg)) {
       return resolveSingleBinding(arg, dataModel, scopeData);
@@ -285,7 +301,7 @@ export function evaluateFunction(
     if (typeof arg === 'object' && arg !== null) {
         if (Array.isArray(arg)) {
              return arg.map(item => {
-                 if (isFunctionCall(item)) return evaluateFunction(item, dataModel, catalogId, registry, scopeData);
+                 if (isFunctionCall(item)) return evaluateFunction(item, dataModel, catalogId, registry, scopeData, options);
                  if (isDataBindingObject(item)) return resolveSingleBinding(item, dataModel, scopeData);
                  return item;
              });
@@ -303,7 +319,7 @@ export function evaluateFunction(
         dataModel,
         catalogId,
         scopeData,
-        (nestedCall) => evaluateFunction(nestedCall, dataModel, catalogId, registry, scopeData)
+        (nestedCall) => evaluateFunction(nestedCall, dataModel, catalogId, registry, scopeData, options)
       ),
       ...callArgs.slice(1),
     ];
@@ -312,6 +328,7 @@ export function evaluateFunction(
   try {
     return funcImpl(...callArgs);
   } catch (error) {
+    if (options.throwOnError) throw error;
     console.error(`[Freesail] Error evaluating function ${functionName}:`, error);
     return undefined;
   }

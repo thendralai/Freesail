@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview MCP Server Implementation
  *
@@ -5,6 +7,7 @@
  * Freesail tools to AI Agents.
  */
 
+import { composeSystemPrompt, loadSystemPrompt, type SystemPromptOptions } from './system-prompt.js';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { SubscribeRequestSchema, UnsubscribeRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -23,7 +26,8 @@ import {
   type A2UIComponent,
   type DownstreamMessage,
 } from '@freesail/core';
-import { generateCatalogIndex, generateComponentDetails, generateFunctionDetails, validateComponent } from './converter.js';
+import { SURFACE_ORIENTATIONS, validateSpatialBlock, type SpatialBlock } from '@freesail/xr';
+import { generateCatalogIndex, generateComponentDetails, generateFunctionDetails, agentMayCall, validateComponent, validateFunctionCall } from './converter.js';
 import type { Catalog, CatalogComponent, CatalogProperty } from './converter.js';
 import type { SessionManager } from './session.js';
 import { validateAgentSurfaceAccess, validateComponentIds, validateDataModelPath } from './surface-access.js';
@@ -103,6 +107,8 @@ export interface MCPServerOptions {
   version?: string;
   /** Session manager for client connections */
   sessionManager: SessionManager;
+  /** The app's own system prompt base, or parts added or replaced by kind of client (see system-prompt.ts). */
+  systemPrompt?: SystemPromptOptions;
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -111,13 +117,8 @@ const __dirname = dirname(__filename);
 const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8')) as { version: string };
 const GATEWAY_VERSION = pkg.version;
 
-let systemPromptText: string;
-try {
-  systemPromptText = readFileSync(join(__dirname, 'system-prompt.md'), 'utf-8');
-} catch (err) {
-  logger.error('[MCP] Failed to load system-prompt.md:', err);
-  systemPromptText = '';
-}
+/** The prompt's parts as shipped (an app's own are laid over them per server, see createMCPServer). */
+const shippedPrompt = loadSystemPrompt(__dirname, {}, (file, err) => logger.error(`[MCP] Failed to load ${file}:`, err));
 
 /**
  * Derive the agent ID from the MCP transport session.
@@ -140,6 +141,9 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
     version = GATEWAY_VERSION,
     sessionManager,
   } = options;
+  const promptParts = options.systemPrompt
+    ? { base: options.systemPrompt.base ?? shippedPrompt.base, kinds: { ...shippedPrompt.kinds, ...(options.systemPrompt.kinds ?? {}) } }
+    : shippedPrompt;
 
   const server = new McpServer(
     { name, version },
@@ -154,16 +158,20 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
     'a2ui_system',
     {
       title: 'A2UI System Prompt',
-      description: 'Complete system prompt for AI agents using the A2UI protocol to create dynamic UIs. Includes protocol docs, available catalogs, and tool usage instructions.',
+      description: 'Complete system prompt for AI agents using the A2UI protocol to create dynamic UIs. Includes protocol docs, available catalogs, and tool usage instructions. ' +
+        'Give sessionId for the prompt of that session\'s kind of client (a page, a headset); without it, every kind\'s part is included.',
+      argsSchema: {
+        sessionId: z.string().optional().describe('The client session the prompt is for'),
+      },
     },
-    async () => {
-
+    async ({ sessionId }) => {
+      const kind = sessionId ? sessionManager.rendererOf(sessionId)?.kind : undefined;
       return {
         messages: [{
           role: 'assistant' as const,
           content: {
             type: 'text' as const,
-            text: systemPromptText,
+            text: composeSystemPrompt(promptParts, kind),
           },
         }],
       };
@@ -320,7 +328,8 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
         'updateComponents' in message ? message.updateComponents.surfaceId :
           'updateDataModel' in message ? message.updateDataModel.surfaceId :
             'deleteSurface' in message ? message.deleteSurface.surfaceId :
-              null;
+              'updateSurface' in message ? message.updateSurface.surfaceId :
+                null;
 
     const writeSuccess = sessionManager.sendToSession(sessionId, message);
     if (!writeSuccess) {
@@ -353,15 +362,45 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
         catalogId: z.string().describe('The catalog ID defining available components'),
         sessionId: z.string().describe('Target client session ID'),
         sendDataModel: z.boolean().optional().describe('If true, client sends full data model with every action. Defaults to false. When false only the context relevant to the action is sent. You can also use the get_data_model tool to get the full data model on demand.'),
+        spatial: z.object({
+          anchor: z.union([z.string(), z.object({ beside: z.string() })]).nullish().describe(
+            'What the surface is attached to: "user" (default), "table", "wall", "floor", "hand", ' +
+            'a target id from the environment\'s anchorTargets (the device\'s own ids), or { "beside": "<surfaceId>" }.'
+          ),
+          primary: z.boolean().nullish().describe(
+            'true for the main surface on its anchor: it gets the best spot there and the others make room. ' +
+            'One per anchor (a newer one takes over); leave it out for the others.'
+          ),
+          orientation: z.enum(SURFACE_ORIENTATIONS).nullish().describe(
+            'Leave it out and the headset decides, for comfort: on something near, a few rows lie along it; taller, or further away, it stands upright. ' +
+            'Give "vertical" or "horizontal" only when the user asks for it that way.'
+          ),
+        }).passthrough().nullish().describe(
+          'Spatial (headset) clients only: what the surface is attached to, whether it is the main one there, and how it is turned if that matters. ' +
+          'Never give positions, rotations, scales or offsets; the headset places and sizes surfaces itself.'
+        ),
       },
     },
-    async ({ surfaceId, catalogId, sessionId, sendDataModel }) => {
+    async ({ surfaceId, catalogId, sessionId, sendDataModel, spatial }) => {
       const accessError = validateAgentSurfaceAccess(surfaceId, 'create_surface');
       if (accessError) {
         return {
           content: [{ type: 'text', text: JSON.stringify({ success: false, error: accessError }) }],
           isError: true,
         };
+      }
+
+      // Schema-only check of the spatial block; placement and comfort are the headset's job.
+      let spatialBlock: SpatialBlock | undefined;
+      if (spatial != null) {
+        const result = validateSpatialBlock(stripNulls(spatial));
+        if (!result.ok) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ success: false, error: `Invalid spatial block: ${result.error}` }) }],
+            isError: true,
+          };
+        }
+        spatialBlock = result.value;
       }
 
       // Validate catalog against session capabilities
@@ -393,6 +432,7 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
           surfaceId: surfaceId as SurfaceId,
           catalogId: catalogId as CatalogId,
           sendDataModel: effectiveSendDataModel,
+          ...(spatialBlock ? { spatial: spatialBlock } : {}),
         },
       };
       const result = sendToSession(message, sessionId);
@@ -413,7 +453,9 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
         'IMPORTANT: Every entry MUST include a "component" field with the type name from the catalog (e.g. "Text", "Column", "Button"). ' +
         'The array MUST be completely flat — never nest component objects inside other objects. ' +
         'Use children: ["id1", "id2"] to express parent-child relationships. ' +
-        'Exactly one component in the surfaceMUST have id "root" to serve as the component tree root.',
+        'Exactly one component in the surface MUST have id "root" to serve as the component tree root. ' +
+        'Components are matched by id: each one sent replaces the component with that id whole (so include every property it should keep), ' +
+        'new ids are added, and components not sent stay as they are. To change one component, send only that one: never resend the whole tree.',
       inputSchema: {
         surfaceId: z.string().describe('The surface to update'),
         sessionId: z.string().describe('Target client session ID'),
@@ -554,7 +596,7 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
         }
       }
 
-      const pathError = validateDataModelPath(path);
+      const pathError = validateDataModelPath(path, value);
       if (pathError) {
         return {
           content: [{ type: 'text', text: JSON.stringify({ success: false, error: pathError }) }],
@@ -643,6 +685,103 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
   );
 
   server.registerTool(
+    'get_spatial_model',
+    {
+      description:
+        'Headset clients only: read a snapshot of the user\'s surroundings, as get_component_tree reads the UI. ' +
+        'Returns, as far as the user allows each: the room (what the device reads in it, by the device\'s own labels, ' +
+        'with sizes, distances and directions relative to the user), the user (seated or standing, what they face), ' +
+        'their gaze (what they look at now and recently), ' +
+        'and where your surfaces are. No photos: for those, use get_photo. ' +
+        'Senses the user has not allowed are listed in "withheld": do not ask again unless the user wants to share them. ' +
+        'Points the user picked out by pinching at the room (point-1, ...) are listed in "points" with what they are on; name one as an anchor to place something beside it. ' +
+        'Call it when you need to know the room or what the user means by "this" or "here"; it is a one-off snapshot, not a stream. ' +
+        'Never derive positions from it for your own output: you still only name anchors (an anchor kind or a target id).',
+      inputSchema: {
+        sessionId: z.string().describe('Target client session ID'),
+        include: z.array(z.enum(['room', 'position', 'gaze'])).nullish()
+          .describe('What you need (default: everything the user allows).'),
+      },
+    },
+    async ({ sessionId, include }) => {
+      const session = sessionManager.getSession(sessionId);
+      if (!session) {
+        return { content: [{ type: 'text', text: JSON.stringify({ success: false, error: `Session ${sessionId} not found` }) }], isError: true };
+      }
+      if (!sessionManager.hasSpatialModel(sessionId)) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ success: false, error: 'This client has no spatial model (it is not a headset).' }) }],
+          isError: true,
+        };
+      }
+      try {
+        const senses = include && include.length > 0 ? include : ['room', 'position', 'gaze'];
+        const { model, error } = await sessionManager.requestSpatialModel(sessionId, senses);
+        if (error || !model) {
+          return { content: [{ type: 'text', text: JSON.stringify({ success: false, error: error ?? 'No spatial model returned' }) }], isError: true };
+        }
+        logger.info(`[MCP] get_spatial_model: session=${sessionId} include=${senses.join(',')}`);
+        return { content: [{ type: 'text', text: JSON.stringify({ success: true, model }) }] };
+      } catch (err) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ success: false, error: err instanceof Error ? err.message : String(err) }) }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'get_photo',
+    {
+      description:
+        'Headset clients only: a photo from the headset camera, only if the user allows photos. ' +
+        'Use it only when the user\'s words need you to see something (what it is, what it says, what it looks like); ' +
+        'names in the environment and get_spatial_model answer most questions without one. ' +
+        'With "of" set to the point the user picked out (point-1, ...: see "pointed" in the environment), you get the photo taken the moment they pointed, ' +
+        'with the spot ringed, even if they have looked away since; only the latest point has a photo. ' +
+        'Without "of", a photo of where the user is looking now. ' +
+        'Describe what the photo shows; never identify a person.',
+      inputSchema: {
+        sessionId: z.string().describe('Target client session ID'),
+        of: z.string().nullish().describe('A point the user picked out (point-1, ...). Leave out for where they are looking now.'),
+        reason: z.string().max(200).describe('Why the user\'s words need a photo, in a few words (e.g. "they asked what this is").'),
+      },
+    },
+    async ({ sessionId, of, reason }) => {
+      const session = sessionManager.getSession(sessionId);
+      if (!session) {
+        return { content: [{ type: 'text', text: JSON.stringify({ success: false, error: `Session ${sessionId} not found` }) }], isError: true };
+      }
+      if (!sessionManager.hasSpatialModel(sessionId)) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ success: false, error: 'This client has no camera (it is not a headset).' }) }],
+          isError: true,
+        };
+      }
+      try {
+        const { model, image, error } = await sessionManager.requestSpatialModel(sessionId, ['view'], undefined, of ?? undefined);
+        if (error || !model) {
+          return { content: [{ type: 'text', text: JSON.stringify({ success: false, error: error ?? 'No photo returned' }) }], isError: true };
+        }
+        logger.info(`[MCP] get_photo: session=${sessionId} of=${of ?? 'view'} reason=${JSON.stringify(reason)}${image ? ' +photo' : ' (none)'}`);
+        // The model's view entry says whether a photo is attached, how old it is, or why there is none.
+        const view = (model as { view?: unknown }).view ?? { attached: false };
+        const content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> = [
+          { type: 'text', text: JSON.stringify({ success: true, photo: view }) },
+        ];
+        if (image) content.push({ type: 'image', data: image.data, mimeType: image.mimeType });
+        return { content };
+      } catch (err) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ success: false, error: err instanceof Error ? err.message : String(err) }) }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  server.registerTool(
     'get_component_tree',
     {
       description:
@@ -692,6 +831,56 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
           }],
           isError: true,
         };
+      }
+    }
+  );
+
+  server.registerTool(
+    'invoke_catalog_function',
+    {
+      description:
+        'Run one of a surface\'s catalog functions yourself: one that acts on the UI on its own rather than ' +
+        'being part of a component (for example moving a component between slots). Only functions whose ' +
+        'allowedCallers is rendererOrAgent can be called; get_function_details describes their arguments. ' +
+        'A component\'s own functions (its visible, its action) are set with update_components instead. ' +
+        'Returns the function\'s value, or an error code when the client could not run it.',
+      inputSchema: {
+        sessionId: z.string().describe('Target client session ID'),
+        surfaceId: z.string().describe('The surface it acts on; its catalog holds the function'),
+        call: z.string().describe('The function\'s name in that catalog'),
+        args: z.record(z.string(), z.unknown()).optional().describe('Its arguments, by name'),
+      },
+    },
+    async ({ sessionId, surfaceId, call, args }) => {
+      const fail = (error: string) => ({
+        content: [{ type: 'text' as const, text: JSON.stringify({ success: false, error }) }],
+        isError: true,
+      });
+      if (!sessionManager.getSession(sessionId)) return fail(`Session ${sessionId} not found`);
+      const accessError = validateAgentSurfaceAccess(surfaceId, 'invoke_catalog_function');
+      if (accessError) return fail(accessError);
+      const surfaceError = sessionManager.validateSurfaceForSession(sessionId, surfaceId);
+      if (surfaceError) return fail(surfaceError);
+      const catalog = sessionManager.getCatalogForSurface(surfaceId);
+      if (!catalog) return fail(`No catalog is known for surface '${surfaceId}'`);
+      if (!agentMayCall(catalog, call)) {
+        const callable = Object.keys(catalog.functions ?? {}).filter((f) => agentMayCall(catalog, f));
+        return fail(
+          `'${call}' is called only by the renderer in catalog '${catalog.catalogId}' (allowedCallers rendererOnly). ` +
+          (callable.length > 0 ? `Functions you can call: ${callable.join(', ')}.` : 'It has no functions you can call.'),
+        );
+      }
+      const { valid, errors } = validateFunctionCall(catalog, call, args);
+      if (!valid) return fail(`Invalid arguments for ${call}: ${errors.join('; ')}`);
+      try {
+        const answer = await sessionManager.requestFunction(sessionId, surfaceId as SurfaceId, call, args);
+        logger.info(`[MCP] invoke_catalog_function: surface=${surfaceId} call=${call} ok=${answer.ok}${answer.error ? ` error=${answer.error}` : ''}`);
+        return {
+          content: [{ type: 'text', text: JSON.stringify(answer.ok ? { success: true, value: answer.value ?? null } : { success: false, error: answer.error ?? 'failed' }) }],
+          ...(answer.ok ? {} : { isError: true }),
+        };
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
       }
     }
   );
@@ -750,6 +939,68 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
     }
   );
 
+
+  server.registerTool(
+    'update_surface',
+    {
+      description:
+        'Change a surface\'s own settings (not its components or data); only what you give changes. ' +
+        '`hidden` (clients whose capabilities include `hiddenSurfaces`: headsets, and 2D apps that show surfaces in windows): ' +
+        'true puts the surface away (minimizes it), out of sight; ' +
+        'it stays whole and live, so you can still read and update it, and the user is told when you change it. ' +
+        'false brings it back as it is now, placed where a new surface would be. ' +
+        '`primary` (headset clients only): true makes it the main surface on its anchor, so it takes the best spot there ' +
+        'and the surface that was primary there no longer is; false makes it an ordinary one again. ' +
+        '`anchor` (headset clients only): move it, attaching it somewhere else, with the same values as `spatial.anchor` on create_surface; ' +
+        'the headset places it there again, even where the user had put it by hand. ' +
+        '`orientation` (headset clients only): "vertical" stands it up, "horizontal" lays it down, only when the user asks.',
+      inputSchema: {
+        surfaceId: z.string().describe('The surface to change'),
+        sessionId: z.string().describe('Target client session ID'),
+        hidden: z.boolean().nullish().describe('Put it away (true) or bring it back (false)'),
+        primary: z.boolean().nullish().describe('Make it the main surface on its anchor (true), or an ordinary one (false)'),
+        anchor: z.union([z.string(), z.object({ beside: z.string() })]).nullish().describe(
+          'Move it: "user", "table", "wall", "floor", "hand", a target id from the environment\'s anchorTargets (the device\'s own ids), or { "beside": "<surfaceId>" }.'
+        ),
+        orientation: z.enum(SURFACE_ORIENTATIONS).nullish().describe('Stand it up ("vertical") or lay it down ("horizontal"), only when the user asks'),
+      },
+    },
+    async ({ surfaceId, sessionId, hidden, primary, anchor, orientation }) => {
+      const fail = (error: string) => ({ content: [{ type: 'text' as const, text: JSON.stringify({ success: false, error }) }], isError: true });
+      const accessError = validateAgentSurfaceAccess(surfaceId, 'update_surface');
+      if (accessError) return fail(accessError);
+      if (!sessionManager.getSession(sessionId)) return fail(`Session ${sessionId} not found`);
+      const hasHidden = hidden !== undefined && hidden !== null;
+      const hasPrimary = primary !== undefined && primary !== null;
+      const hasAnchor = anchor !== undefined && anchor !== null;
+      const hasOrientation = orientation !== undefined && orientation !== null;
+      if (!hasHidden && !hasPrimary && !hasAnchor && !hasOrientation) return fail('Nothing to update: give `hidden`, `primary`, `anchor` or `orientation`.');
+      if (hasHidden && !sessionManager.canHideSurfaces(sessionId)) return fail('This client cannot put surfaces away (its capabilities have no `hiddenSurfaces`).');
+      if (hasPrimary && !sessionManager.hasSpatialModel(sessionId)) return fail('This client has no primary surfaces (it is not a headset).');
+      if ((hasAnchor || hasOrientation) && !sessionManager.hasSpatialModel(sessionId)) return fail('This client has no anchors (it is not a headset).');
+      // Schema-only check, as for create_surface's spatial block; placement is the headset's job.
+      if (hasAnchor || hasOrientation) {
+        const checked = validateSpatialBlock({ ...(hasAnchor ? { anchor } : {}), ...(hasOrientation ? { orientation } : {}) });
+        if (!checked.ok) return fail(`Invalid spatial values: ${checked.error}`);
+      }
+      const surfaceError = sessionManager.validateSurfaceForSession(sessionId, surfaceId);
+      if (surfaceError) return fail(surfaceError);
+      const message: DownstreamMessage = {
+        version: A2UI_VERSION,
+        updateSurface: {
+          surfaceId: surfaceId as SurfaceId,
+          ...(hasHidden ? { hidden: hidden! } : {}),
+          ...(hasPrimary ? { primary: primary! } : {}),
+          ...(hasAnchor ? { anchor: anchor! } : {}),
+          ...(hasOrientation ? { orientation: orientation! } : {}),
+        },
+      };
+      const result = sendToSession(message, sessionId);
+      if (!result.success) return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], isError: true };
+      logger.info(`[MCP] update_surface: session=${sessionId} surface=${surfaceId} hidden=${hidden} primary=${primary} anchor=${JSON.stringify(anchor)} orientation=${orientation}`);
+      return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+    }
+  );
 
   // Tool to read pending actions for a session.
   // Equivalent to reading mcp://freesail.ai/sessions/{sessionId} — use that URI

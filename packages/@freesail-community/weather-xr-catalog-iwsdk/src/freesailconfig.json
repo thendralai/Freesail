@@ -1,0 +1,9 @@
+{
+  "catalog": {
+    "catalogFile": "weather-xr-catalog.json",
+    "catalogId": "https://freesail.ai/catalogs/weather-xr-catalog.json",
+    "title": "Weather XR Catalog",
+    "description": "Weather components for headsets: current conditions, forecasts, alerts and readings, with the same components and properties as the Weather Catalog for 2D apps. Surfaces using this catalog should be created with a spatial block (what they are attached to); the headset decides where and how big everything is.",
+    "framework": "iwsdk"
+  }
+}

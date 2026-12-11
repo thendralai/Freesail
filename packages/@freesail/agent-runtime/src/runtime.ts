@@ -1,11 +1,15 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { logger } from "@freesail/logger";
 import { FreesailAgent, AgentFactory, ActionEvent, ClientErrorEvent, SessionNotification } from "./types.js";
+import type { ActionEnvironment } from "./environment.js";
 import { FreesailSessionClientImpl, FreesailToolProvider, ToolDefinition } from "./session-client.js";
 import { fetchFreesailSystemPrompt } from "./utils.js";
+import type { AgentThread, ClaimedThread, ThreadProvider } from "./thread-provider.js";
 
 const SESSIONS_URI = "mcp://freesail.ai/sessions";
 
@@ -16,17 +20,60 @@ export interface AgentRuntimeConfig {
   agentFactory: AgentFactory;
   /** MCP client identity sent to the gateway (default: freesail-agent / 1.0.0) */
   clientInfo?: { name: string; version: string };
+  /**
+   * How often to check that the gateway is still there, ms (default 5000).
+   * When it is gone (restarted, or our MCP session expired), the runtime lets
+   * go of the sessions that went with it, reconnects, and claims the new ones.
+   * 0 turns the check off.
+   */
+  gatewayCheckMs?: number;
+  /**
+   * Opens the thread a claimed session continues (see thread-provider.ts),
+   * such as Freesail Pro's `storeThreads`. None: a session has no thread.
+   */
+  threads?: ThreadProvider;
+}
+
+/** Waits between reconnection attempts, ms; the last repeats. */
+const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10000];
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** The gateway answered that it does not know our MCP session (HTTP 404). */
+function isSessionGone(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === 404 || /session not found/i.test(String((err as Error | null)?.message ?? ''));
+}
+
+function describeError(err: unknown): string {
+  return (err as Error | null)?.message ?? String(err);
+}
+
+/** What `FreesailAgentRuntime.health` reports: `store` only when a store is used. */
+export interface AgentHealth {
+  status: 'ok' | 'down';
+  gateway: boolean;
+  store?: boolean;
 }
 
 export class FreesailAgentRuntime implements FreesailToolProvider {
   private gatewayUrl: URL;
   private clientInfo: { name: string; version: string };
   private agentFactory: AgentFactory;
+  private gatewayCheckMs: number;
+  private threads: ThreadProvider | undefined;
+  private gatewayTimer: ReturnType<typeof setInterval> | null = null;
+  private recovering = false;
+  private stopped = false;
 
   private coordinatorClient: Client | null = null;
   private agentClients: Map<string, Client> = new Map();
 
   private activeAgents: Map<string, FreesailAgent> = new Map();
+  /** Each claimed session's client, for what the runtime does for it (its system prompt). */
+  private sessionClients: Map<string, FreesailSessionClientImpl> = new Map();
+
+  /** The thread each claimed session continues, closed when the session goes. */
+  private sessionThreads: Map<string, AgentThread | undefined> = new Map();
 
   /**
    * Per-session serial queues for lifecycle events (connect/disconnect).
@@ -59,6 +106,14 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
     this.gatewayUrl = new URL(config.gatewayUrl.toString());
     this.clientInfo = config.clientInfo ?? { name: 'freesail-agent', version: '1.0.0' };
     this.agentFactory = config.agentFactory;
+    this.gatewayCheckMs = config.gatewayCheckMs ?? 5000;
+    this.threads = config.threads;
+  }
+
+  /** The thread a claimed session continues, if it names one and there is a provider. */
+  private threadFor(claimed: ClaimedThread | undefined): AgentThread | undefined {
+    if (!claimed?.id || !this.threads) return undefined;
+    return this.threads.open(claimed, this.clientInfo.name);
   }
 
   private async createClient(): Promise<Client> {
@@ -85,6 +140,46 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
    * resource, and performs an initial read to pick up pre-existing sessions.
    */
   async start(): Promise<void> {
+    this.stopped = false;
+    await this.connectCoordinator();
+    if (this.gatewayCheckMs > 0) {
+      this.gatewayTimer = setInterval(() => void this.checkGateway(), this.gatewayCheckMs);
+    }
+    logger.info("[AgentRuntime] Started");
+  }
+
+  /**
+   * Whether the runtime is connected to the gateway and it is answering: false
+   * before start, after stop, and while waiting for the gateway to come back.
+   * For a health check.
+   */
+  get connected(): boolean {
+    return !this.stopped && !this.recovering && this.coordinatorClient !== null;
+  }
+
+  /**
+   * The agent's health, for a monitor: ok only while the gateway answers it
+   * and the thread store (at `storeUrl`, else the thread provider's) does, within 3 s. A running but
+   * disconnected agent is down.
+   */
+  async health(options: { storeUrl?: string; fetch?: typeof fetch } = {}): Promise<AgentHealth> {
+    const gateway = this.connected;
+    let store: boolean | undefined;
+    if (!options.storeUrl && this.threads?.healthy) {
+      store = await this.threads.healthy();
+    } else if (options.storeUrl) {
+      try {
+        const res = await (options.fetch ?? fetch)(new URL('/health', options.storeUrl), { signal: AbortSignal.timeout(3000) });
+        store = res.ok;
+      } catch {
+        store = false;
+      }
+    }
+    return { status: gateway && store !== false ? 'ok' : 'down', gateway, ...(store === undefined ? {} : { store }) };
+  }
+
+  /** Connect the coordinator client, watch the sessions list, and claim the sessions there now. */
+  private async connectCoordinator(): Promise<void> {
     this.coordinatorClient = await this.createClient();
 
     await this.coordinatorClient.subscribeResource({ uri: SESSIONS_URI });
@@ -107,14 +202,92 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
     );
 
     await this.handleSessionsUpdate();
+  }
 
-    logger.info("[AgentRuntime] Started");
+  /** Whether the gateway still answers on our MCP session; recover if not. */
+  private async checkGateway(): Promise<void> {
+    if (this.recovering || this.stopped || !this.coordinatorClient) return;
+    try {
+      await this.coordinatorClient.ping({ timeout: this.pingTimeout() });
+    } catch (err) {
+      if (!this.stopped) await this.recover(err);
+    }
+  }
+
+  private pingTimeout(): number {
+    return Math.max(1000, this.gatewayCheckMs - 500);
+  }
+
+  /**
+   * The gateway did not answer. After a network drop our MCP session and our
+   * claims are still there, so once it answers again we only catch up. If it
+   * no longer knows our MCP session (it restarted), the sessions we had
+   * claimed went with it: connect afresh and claim the sessions there now.
+   */
+  private async recover(firstError: unknown): Promise<void> {
+    this.recovering = true;
+    logger.warn(`[AgentRuntime] The gateway is not answering (${describeError(firstError)}); waiting for it`);
+    try {
+      let err = firstError;
+      for (let attempt = 0; !this.stopped; attempt++) {
+        if (isSessionGone(err)) {
+          await this.reconnectFresh();
+          return;
+        }
+        await sleep(RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!);
+        try {
+          await this.coordinatorClient!.ping({ timeout: this.pingTimeout() });
+          logger.info('[AgentRuntime] The gateway is back; catching up');
+          await this.handleSessionsUpdate();
+          await this.pollPendingActions();
+          return;
+        } catch (e) {
+          err = e;
+        }
+      }
+    } finally {
+      this.recovering = false;
+    }
+  }
+
+  /**
+   * Our MCP sessions are gone, and with them our claims. Let go of every
+   * session (their agents talk through those MCP sessions), then connect
+   * afresh, retrying until the gateway answers, and claim the sessions there
+   * now, each with a new agent: the runtime keeps no memory across
+   * connections; that is the agent's to keep if it wants to.
+   */
+  private async reconnectFresh(): Promise<void> {
+    logger.warn('[AgentRuntime] The gateway no longer knows this agent; connecting afresh');
+    try { await this.coordinatorClient?.close(); } catch {}
+    this.coordinatorClient = null;
+    this._systemPrompt = null;
+    this._toolDefs = null;
+    await this.sessionsUpdateChain;
+    for (const sessionId of [...this.knownSessions]) {
+      this.knownSessions.delete(sessionId);
+      this.queueForSession(sessionId, () => this.forgetSession(sessionId, false));
+    }
+    await Promise.allSettled([...this.sessionChains.values()]);
+    for (let attempt = 0; !this.stopped; attempt++) {
+      try {
+        await this.connectCoordinator();
+        break;
+      } catch {
+        this.coordinatorClient = null;
+        await sleep(RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!);
+      }
+    }
+    if (!this.stopped) logger.info('[AgentRuntime] Reconnected to the gateway');
   }
 
   /**
    * Stop the runtime. Releases all sessions and closes all clients.
    */
   async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.gatewayTimer) clearInterval(this.gatewayTimer);
+    this.gatewayTimer = null;
     if (this.coordinatorClient) {
       try {
         await this.coordinatorClient.unsubscribeResource({ uri: SESSIONS_URI });
@@ -203,11 +376,14 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
       logger.info(`[AgentRuntime] Tearing down agent for session: ${sessionId}`);
       this.activeAgents.delete(sessionId);
     }
+    this.sessionClients.delete(sessionId);
     this.inFlightActions.delete(sessionId);
     this.sessionChains.delete(sessionId);
   }
 
   private dispatchNotification(sessionId: string, agent: FreesailAgent, notification: SessionNotification): void {
+    // New capabilities may be another kind of client: its system prompt is fetched again.
+    if (notification.type === 'action' && notification.event.name === '__capabilities_set') this.sessionClients.get(sessionId)?.refreshSystemPrompt();
     const pending = this.inFlightActions.get(sessionId) ?? new Set();
     this.inFlightActions.set(sessionId, pending);
 
@@ -248,6 +424,7 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
           let agentClient: Client | null = null;
           let claimed = false;
           let claimSkip = false; // gateway explicitly rejected (not a network error)
+          let claimedThread: ClaimedThread | undefined;
 
           for (let attempt = 0; attempt <= CLAIM_RETRY_DELAYS_MS.length; attempt++) {
             if (attempt > 0) {
@@ -273,6 +450,7 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
               const text = first && "text" in first ? (first as { text: string }).text : null;
               const parsed = text ? JSON.parse(text) : null;
               claimed = parsed?.success === true;
+              claimedThread = parsed?.thread;
               if (claimed) {
                 logger.info(`[AgentRuntime] Claimed session ${sessionId}`);
               } else {
@@ -334,7 +512,10 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
             this.missedSubscriptions.add(sessionId);
           }
 
-          const session = new FreesailSessionClientImpl(sessionId, claimedClient);
+          const session = new FreesailSessionClientImpl(sessionId, claimedClient, this.threadFor(claimedThread));
+          this.sessionClients.set(sessionId, session);
+          if (session.thread) logger.info(`[AgentRuntime] Session ${sessionId} continues thread ${session.thread.threadId}`);
+          this.sessionThreads.set(sessionId, session.thread);
           const agent = this.getOrCreateAgent(sessionId, session);
           await agent.onSessionConnected?.(sessionId);
 
@@ -347,36 +528,55 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
         if (currentIds.has(sessionId)) continue;
         this.knownSessions.delete(sessionId);
 
-        this.queueForSession(sessionId, async () => {
-          const agent = this.activeAgents.get(sessionId);
-          if (agent) {
-            await this.drainSession(sessionId);
-            await agent.onSessionDisconnected?.(sessionId);
-            this.removeAgent(sessionId);
-          }
-
-          const agentClient = this.agentClients.get(sessionId);
-          if (agentClient) {
-            const sessionUri = `mcp://freesail.ai/sessions/${encodeURIComponent(sessionId)}`;
-            try {
-              await agentClient.callTool({ name: 'release_session', arguments: { sessionId } });
-            } catch (err) {
-              logger.warn(`[AgentRuntime] Could not release session ${sessionId}:`, err);
-            }
-            try {
-              await agentClient.unsubscribeResource({ uri: sessionUri });
-            } catch (err) {
-              logger.warn(`[AgentRuntime] Failed to unsubscribe from session ${sessionId}:`, err);
-            }
-            try { await agentClient.close(); } catch {}
-            this.agentClients.delete(sessionId);
-          }
-          this.missedSubscriptions.delete(sessionId);
-        });
+        this.queueForSession(sessionId, () => this.forgetSession(sessionId, true));
       }
     } catch (error) {
       logger.error("[AgentRuntime] Error handling sessions update:", error);
     }
+  }
+
+  /**
+   * Let go of a session: tear down its agent and close its client. With
+   * `release`, tell the gateway first (not possible when the gateway is gone).
+   */
+  private async forgetSession(sessionId: string, release: boolean): Promise<void> {
+    const agent = this.activeAgents.get(sessionId);
+    if (agent) {
+      await this.drainSession(sessionId);
+      await agent.onSessionDisconnected?.(sessionId);
+      this.removeAgent(sessionId);
+    }
+
+    // The session closed: once its last turns are written, the store compacts the thread.
+    const thread = this.sessionThreads.get(sessionId);
+    this.sessionThreads.delete(sessionId);
+    if (thread) {
+      try {
+        await thread.close();
+      } catch (err) {
+        logger.warn(`[AgentRuntime] Could not close thread ${thread.threadId}:`, err);
+      }
+    }
+
+    const agentClient = this.agentClients.get(sessionId);
+    if (agentClient) {
+      if (release) {
+        const sessionUri = `mcp://freesail.ai/sessions/${encodeURIComponent(sessionId)}`;
+        try {
+          await agentClient.callTool({ name: 'release_session', arguments: { sessionId } });
+        } catch (err) {
+          logger.warn(`[AgentRuntime] Could not release session ${sessionId}:`, err);
+        }
+        try {
+          await agentClient.unsubscribeResource({ uri: sessionUri });
+        } catch (err) {
+          logger.warn(`[AgentRuntime] Failed to unsubscribe from session ${sessionId}:`, err);
+        }
+      }
+      try { await agentClient.close(); } catch {}
+      this.agentClients.delete(sessionId);
+    }
+    this.missedSubscriptions.delete(sessionId);
   }
 
   private async handleSessionActions(sessionId: string, client: Client): Promise<void> {
@@ -395,6 +595,7 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
           surfaceId: string;
           sourceComponentId: string;
           context: Record<string, unknown>;
+          environment?: ActionEnvironment;
         };
         error?: {
           code: string;
@@ -443,6 +644,7 @@ export class FreesailAgentRuntime implements FreesailToolProvider {
             sourceComponentId: rawAction.sourceComponentId,
             context: rawAction.context,
             clientDataModel: msg.dataModel?.dataModel,
+            ...(rawAction.environment ? { environment: rawAction.environment } : {}),
           } as ActionEvent,
         });
       }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { describe, it, expect } from 'vitest';
 import {
   formatString,
@@ -9,6 +11,7 @@ import {
   regex,
   checkLength,
   getLength,
+  sum,
   numeric,
   and,
   or,
@@ -22,6 +25,7 @@ import {
   pluralize,
   show,
   hide,
+  moveComponent,
 } from './functions.js';
 
 // ---------------------------------------------------------------------------
@@ -298,5 +302,46 @@ describe('hide', () => {
 
   it('returns undefined for non-string input', () => {
     expect(hide(null)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// sum
+// ---------------------------------------------------------------------------
+
+describe('sum', () => {
+  it('adds up a list of numbers', () => {
+    expect(sum([1, 2.5, 3])).toBe(6.5);
+  });
+
+  it('adds up one field of each item', () => {
+    expect(sum([{ title: 'Boiler', effort: 1.5 }, { title: 'Present', effort: 0.5 }, { title: 'Call' }], 'effort')).toBe(2);
+  });
+
+  it('counts anything that is not a number as 0, and an empty or missing list as 0', () => {
+    expect(sum([1, 'two', '3', null, ' '])).toBe(4);
+    expect(sum([])).toBe(0);
+    expect(sum(undefined)).toBe(0);
+    expect(sum('12')).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// moveComponent
+// ---------------------------------------------------------------------------
+
+describe('moveComponent', () => {
+  it('names a move of a list item into a Slot, for the client to make', () => {
+    expect(moveComponent(undefined, '/tasks/0', 'done', undefined, 2)).toEqual({ _effect: 'moveComponent', item: '/tasks/0', to: 'done', index: 2 });
+  });
+
+  it('names a move of a fixed child to another surface', () => {
+    expect(moveComponent('note', undefined, 'later', 'board_2')).toEqual({ _effect: 'moveComponent', component: 'note', to: 'later', toSurfaceId: 'board_2' });
+  });
+
+  it('names nothing without a Slot, or with both or neither of component and item', () => {
+    expect(moveComponent('note', undefined, undefined)).toBeUndefined();
+    expect(moveComponent('note', '/tasks/0', 'done')).toBeUndefined();
+    expect(moveComponent(undefined, undefined, 'done')).toBeUndefined();
   });
 });

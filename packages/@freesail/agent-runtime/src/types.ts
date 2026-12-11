@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
+import type { ActionEnvironment } from './environment.js';
+
 export interface ActionContext {
   [key: string]: unknown;
 }
@@ -13,6 +17,8 @@ export interface ActionEvent {
   sourceComponentId: string;
   context: ActionContext;
   clientDataModel?: Record<string, unknown>;
+  /** Spatial clients only: device, anchor target names and selection. Never poses. */
+  environment?: ActionEnvironment;
 }
 
 export interface ClientErrorEvent {

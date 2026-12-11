@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 const fs = require('fs');
 const path = require('path');
 const { globSync } = require('glob'); // You may need to: npm install glob
@@ -7,11 +9,11 @@ const rootPkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
 const newVersion = rootPkg.version;
 
 // 2. Find ALL package.json files in your workspaces
-const packageFiles = globSync(['packages/**/package.json', 'example/**/package.json'], {
+const packageFiles = globSync(['packages/**/package.json', 'example/**/package.json', 'example-pro/**/package.json'], {
   ignore: ['**/node_modules/**']
 });
 
-const FREESAIL_SCOPES = ['@freesail/', '@freesail-community/'];
+const FREESAIL_SCOPES = ['@freesail/', '@freesail-community/', '@freesail-pro/'];
 
 function isFreesailDep(dep) {
   return FREESAIL_SCOPES.some(scope => dep.startsWith(scope));

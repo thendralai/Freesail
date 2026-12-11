@@ -1,15 +1,17 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
- * @fileoverview Example React Application using Freesail
+ * @fileoverview A basic React application using Freesail
  *
- * This example shows how to integrate Freesail into a React application
- * to enable AI agents to drive the UI using the A2UI v0.9 protocol.
+ * An agent builds the UI (A2UI v0.9) beside a chat. One conversation, kept in
+ * this browser: its surfaces come back on the next visit. Windows can be
+ * minimized or deleted (to the recycle bin), and cards moved between slots.
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import {ReactUI} from 'freesail';
+import { ReactUI, Core } from 'freesail';
 import { StandardCatalog } from '@freesail/standard-catalog';
 import { ChatCatalog } from '@freesail/chat-catalog';
-import { WeatherCatalog } from '@freesail-community/weather-catalog';
 
 const CHAT_CATALOG_ID = ChatCatalog.namespace;
 
@@ -27,7 +29,6 @@ const CHAT_CATALOG_ID = ChatCatalog.namespace;
 const ALL_CATALOGS: ReactUI.CatalogDefinition[] = [
   StandardCatalog,
   ChatCatalog,
-  WeatherCatalog,
 ];
 
 const TYPE_SCALE_KEYS: (keyof ReactUI.FreesailThemeTokens)[] = [
@@ -69,6 +70,9 @@ const customThemeProps: Partial<ReactUI.FreesailThemeTokens> = {
 const MIN_CHAT_WIDTH = 260;
 const MAX_CHAT_WIDTH = 700;
 const DEFAULT_CHAT_WIDTH = 380;
+
+/** The one conversation this browser keeps (its id, made the first time). */
+const THREAD = { id: Core.storedThreadId('freesail.basic.thread') };
 
 function App() {
   const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'custom'>('light');
@@ -121,6 +125,8 @@ function App() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       <ReactUI.FreesailProvider
+          windowed
+          transportOptions={{ thread: THREAD }}
           theme={activeTheme}
           catalogs={ALL_CATALOGS}
           additionalCapabilities={{ agentLimits: { maxConcurrentSurfaces: maxConcurrentSurfaces } }}
@@ -177,8 +183,8 @@ function App() {
               backgroundColor: 'var(--freesail-bg, #f8fafc)',
               color: 'var(--freesail-text-foreground, #0f172a)',
             }}>
-              <header style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+              <header style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
                   <h1 style={{ margin: 0, fontSize: '24px' }}>Freesail</h1>
                   <ConnectionIndicator />
                 </div>
@@ -198,6 +204,8 @@ function App() {
               </header>
 
               <main>
+                <ReactUI.FreesailThreadElsewhere />
+                <ShelfBar />
                 <SurfaceList />
               </main>
             </div>
@@ -331,10 +339,36 @@ function ConnectionIndicator() {
 }
 
 /**
- * Renders all active surfaces except __chat (which has its own panel).
+ * The Minimized tray, and the recycle bin behind a button.
+ */
+function ShelfBar() {
+  const { minimized, bin } = ReactUI.useShelf();
+  const [binOpen, setBinOpen] = useState(false);
+  if (minimized.length === 0 && bin.length === 0 && !binOpen) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <ReactUI.FreesailMinimized />
+        </div>
+        <button type="button" className="freesail-text-button" aria-expanded={binOpen} onClick={() => setBinOpen((o) => !o)}>
+          Recycle bin ({bin.length})
+        </button>
+      </div>
+      {binOpen && (
+        <div style={{ padding: '8px 12px', border: '1px solid var(--freesail-border)', borderRadius: 'var(--freesail-radius-md)', background: 'var(--freesail-bg-raised, #fff)' }}>
+          <ReactUI.FreesailRecycleBin />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Renders all active surfaces except __chat (which has its own panel); minimized ones are in the tray.
  */
 function SurfaceList() {
-  const allSurfaces = ReactUI.useSurfaces();
+  const allSurfaces = ReactUI.useVisibleSurfaces();
   const surfaces = allSurfaces.filter((s) => s.id !== '__chat');
 
   if (surfaces.length === 0) {

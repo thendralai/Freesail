@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Standard Catalog Components (Lit)
  *
@@ -990,6 +992,37 @@ export const List: FreesailComponent = ({ component, children }: FreesailCompone
   return html`<div class="fs-layout" style=${styleMap(style)}>${children}</div>`;
 };
 
+/** A Slot's tints, by its `color` (mixed into the background, so they read in light and dark). */
+const SLOT_TINTS: Record<string, string> = {
+  amber: '#f59e0b', blue: '#3b82f6', green: '#22c55e', red: '#ef4444',
+  purple: '#a855f7', teal: '#14b8a6', grey: '#9ca3af', white: '#ffffff',
+};
+
+/**
+ * Slot - a place Cards are put in, and moved into, out of and between.
+ * Its label stands above it as a heading; an empty one keeps room for a card
+ * to be dropped. The drag itself is the provider's (one controller for every
+ * renderer); the Slot only marks itself for it.
+ */
+export const Slot: FreesailComponent = ({ component, children }: FreesailComponentProps) => {
+  const horizontal = component['direction'] === 'horizontal';
+  const label = component['label'] as string | undefined;
+  const tint = SLOT_TINTS[String(component['color'] ?? 'transparent')];
+  const area: CssDeclarations = {
+    display: 'flex', flexDirection: horizontal ? 'row' : 'column', gap: 'var(--freesail-space-sm)',
+    minHeight: '48px', borderRadius: 'var(--freesail-radius-md, 8px)',
+  };
+  if (horizontal) area['flexWrap'] = 'wrap';
+  if (tint) {
+    area['padding'] = 'var(--freesail-space-sm)';
+    area['background'] = `color-mix(in srgb, ${tint} 12%, var(--freesail-bg))`;
+  }
+  return html`<div class="fs-layout fs-slot" data-freesail-slot=${String(component.id)} style="display:flex;flex-direction:column;gap:var(--freesail-space-xs, 4px)">
+    ${label ? html`<div class="fs-slot-label" style="font-size:0.85em;font-weight:600;color:var(--freesail-text-secondary)">${label}</div>` : nothing}
+    <div class="fs-slot-area" data-fs-drop-area style=${styleMap(area)}>${children}</div>
+  </div>`;
+};
+
 export const Tab: FreesailComponent = ({ component, children }: FreesailComponentProps) => {
   const title = (component['title'] as string) ?? 'Tab';
   return html`<div class="fs-tab-panel" data-tab-title=${title} style="display:contents">${children}</div>`;
@@ -1425,9 +1458,14 @@ export const StatCard: FreesailComponent = ({ component, children }: FreesailCom
 // Export catalog components map
 // =============================================================================
 
+// What moves, and what holds it: part of the components' definitions, never the agent's to set
+// (read by the renderer for core's move rules, as Freesail XR's catalog declares them).
+Object.assign(Card, { movable: true });
+Object.assign(Slot, { accepts: ['Card'] });
+
 export const standardCatalogComponents: Record<string, FreesailComponent> = {
   Column, Row, Card, Text, Button, TextField, Icon, DateInput, TimeInput, Modal, Spacer,
   ChoicePickerSingleSelect, ChoicePickerMultiSelect,
-  FluidGrid, TabularGrid, CheckBox, Image, Divider, List, Tab, TabGroup,
+  FluidGrid, TabularGrid, CheckBox, Image, Divider, List, Slot, Tab, TabGroup,
   Video, AudioPlayer, Slider, Dropdown, BarChart, LineChart, PieChart, Sparkline, StatCard,
 };

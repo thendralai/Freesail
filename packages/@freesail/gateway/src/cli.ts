@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Freesail Server CLI
  *
@@ -7,11 +9,14 @@
  * their catalog definitions on connection.
  */
 
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readFileSync, realpathSync } from 'fs';
+import { fileURLToPath } from 'url';
 import { join } from 'path';
 import { createSessionManager } from './session.js';
+import type { GatewayIdentity, ThreadGrants } from './identity.js';
 import { createExpressServer, startExpressServer } from './express.js';
 import { runMCPServer, runMCPServerHTTP } from './mcp.js';
+import { logSplitFiles } from './log-split.js';
 import { configure, getConsoleSink, getFileSink, getTextFormatter, type LogLevel, type LogRecord, logger } from '@freesail/logger';
 
 /**
@@ -44,6 +49,8 @@ interface CLIConfig {
   bodyLimit?: string;
   /** Path to log file */
   logFile?: string;
+  /** Subsystems written to their own files beside the log file (`subsystem` or `subsystem=file`; `none` for none). */
+  logSplits?: string[];
   /** Minimum log level to emit (default: info) */
   logLevel: LogLevel;
   /** Per-subsystem log level overrides: subsystem name → level */
@@ -135,6 +142,9 @@ function parseArgs(): CLIConfig {
       case '--log-file':
         config.logFile = args[++i];
         break;
+      case '--log-split':
+        (config.logSplits ??= []).push(args[++i] ?? '');
+        break;
       case '--log-level': {
         const lvl = args[++i] as LogLevel;
         const valid: LogLevel[] = ['fatal', 'error', 'warn', 'info', 'debug'];
@@ -188,6 +198,9 @@ Options:
   --session-timeout <s>  Session idle timeout in seconds (default: 1800)
   --reconnect-grace-period <s>  Session resumption window in seconds (default: 180)
   --log-file <file>      Path to log file (default: logs to console/stderr only)
+  --log-split <s[=file]> Write a subsystem to its own file beside the log file, not the main log or
+                         the console (repeatable; 'none' for none). Default: session.client-surface,
+                         to <log>.client-surface.log
   --log-level <level>    Minimum log level: fatal|error|warn|info|debug (default: info)
   --log-filter <f>       Per-subsystem level override, e.g. express:debug or mcp:warn
                          Top-level subsystems: express, mcp, session
@@ -228,10 +241,18 @@ Examples:
 `);
 }
 
+/** What another package may plug into the gateway it starts (see identity.ts). */
+export interface GatewayHooks {
+  /** Who a browser request comes from. Default: none (an open gateway). */
+  identity?: GatewayIdentity | null;
+  /** Signs the grant the agent gets for a session's thread. Default: none. */
+  threadGrants?: ThreadGrants | null;
+}
+
 /**
  * Main entry point.
  */
-async function main(): Promise<void> {
+async function main(hooks: GatewayHooks = {}): Promise<void> {
   // Parse CLI args first so we know if --config was supplied
   const cliArgs = parseArgs();
 
@@ -252,6 +273,7 @@ async function main(): Promise<void> {
     catalogLogDir: cliArgs.catalogLogDir ?? fileConfig.catalogLogDir,
     bodyLimit: cliArgs.bodyLimit ?? fileConfig.bodyLimit,
     logFile: cliArgs.logFile ?? fileConfig.log?.file,
+    logSplits: cliArgs.logSplits,
     logLevel: cliArgs.logLevel !== 'info' ? cliArgs.logLevel : (fileConfig.log?.level ?? cliArgs.logLevel),
     logFilters: { ...(fileConfig.log?.filters ?? {}), ...cliArgs.logFilters },
   };
@@ -269,19 +291,29 @@ async function main(): Promise<void> {
   if (config.logFile) {
     scriptSinks['file'] = getFileSink(config.logFile);
   }
+  // Busy subsystems in their own files, so the main log stays readable.
+  const splitFiles = logSplitFiles(config.logFile, config.logSplits);
+  for (const [subsystem, file] of Object.entries(splitFiles)) scriptSinks[`file:${subsystem}`] = getFileSink(file);
+  const mainSinks = Object.keys(scriptSinks).filter((k) => !k.startsWith('file:'));
   
   await configure({
     sinks: scriptSinks,
     loggers: [
       // Root logger — covers everything not matched by a subsystem filter
-      { category: [], sinks: Object.keys(scriptSinks), level: config.logLevel },
+      { category: [], sinks: mainSinks, level: config.logLevel },
       // Per-subsystem overrides from --log-filter flags
       // Keys support dot-notation for nested categories, e.g. "session.agent-surface"
       // maps to category ['freesail', 'session', 'agent-surface'].
-      ...Object.entries(config.logFilters).map(([subsystem, level]) => ({
+      ...Object.entries(config.logFilters).filter(([subsystem]) => !(subsystem in splitFiles)).map(([subsystem, level]) => ({
         category: ['freesail', ...subsystem.split('.')],
-        sinks: Object.keys(scriptSinks),
+        sinks: mainSinks,
         level,
+      })),
+      // A split subsystem goes only to its own file (at its filtered level, if one was given).
+      ...Object.keys(splitFiles).map((subsystem) => ({
+        category: ['freesail', ...subsystem.split('.')],
+        sinks: [`file:${subsystem}`],
+        level: config.logFilters[subsystem] ?? config.logLevel,
       })),
     ],
     reset: true,
@@ -301,6 +333,7 @@ async function main(): Promise<void> {
     reconnectGracePeriod: config.reconnectGracePeriod != null ? config.reconnectGracePeriod * 1000 : undefined,
     maxSessionsPerAgent: config.maxSessionsPerAgent,
     catalogLogDir: config.catalogLogDir,
+    threadGrants: hooks.threadGrants ?? null,
   });
 
   // Start MCP server first to ensure action listeners are registered
@@ -322,6 +355,7 @@ async function main(): Promise<void> {
   // Start HTTP/SSE server
   const app = createExpressServer({
     sessionManager,
+    identity: hooks.identity ?? null,
     webhookUrl: config.webhookUrl,
     bodyLimit: config.bodyLimit,
     onUpstreamMessage: (sessionId, message) => {
@@ -345,13 +379,17 @@ async function main(): Promise<void> {
   });
 }
 
-// Only auto-run when invoked directly as the gateway entry point, not when
-// imported as a module by another CLI (e.g. `freesail run gateway`).
-const isMain = process.argv[1] != null && (
-  process.argv[1].endsWith('freesail-gateway') ||
-  (process.argv[1].includes('gateway') && process.argv[1].endsWith('cli.js')) ||
-  (process.argv[1].includes('gateway') && process.argv[1].endsWith('cli.ts'))
-);
+// Only auto-run when this file itself is the entry point (directly, or through the
+// freesail-gateway bin link), never when imported by another CLI (`freesail run gateway`,
+// or a gateway with hooks plugged in).
+const isMain = (() => {
+  if (process.argv[1] == null) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+})();
 
 if (isMain) {
   main().catch((error) => {

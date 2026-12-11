@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Standard Catalog Components
  */
@@ -1775,6 +1777,40 @@ export function List({ component, children }: FreesailComponentProps) {
   return <div className="fs-layout" style={style}>{children}</div>;
 }
 
+/** A Slot's tints, by its `color` (mixed into the background, so they read in light and dark). */
+const SLOT_TINTS: Record<string, string> = {
+  amber: '#f59e0b', blue: '#3b82f6', green: '#22c55e', red: '#ef4444',
+  purple: '#a855f7', teal: '#14b8a6', grey: '#9ca3af', white: '#ffffff',
+};
+
+/**
+ * Slot - a place Cards are put in, and moved into, out of and between.
+ * Its label stands above it as a heading; an empty one keeps room for a card
+ * to be dropped. The drag itself is the provider's (one controller for every
+ * renderer); the Slot only marks itself for it.
+ */
+export function Slot({ component, children }: FreesailComponentProps) {
+  const horizontal = component['direction'] === 'horizontal';
+  const label = component['label'] as string | undefined;
+  const tint = SLOT_TINTS[String(component['color'] ?? 'transparent')];
+  const area: CSSProperties = {
+    display: 'flex',
+    flexDirection: horizontal ? 'row' : 'column',
+    flexWrap: horizontal ? 'wrap' : undefined,
+    gap: 'var(--freesail-space-sm)',
+    minHeight: '48px',
+    borderRadius: 'var(--freesail-radius-md, 8px)',
+    padding: tint ? 'var(--freesail-space-sm)' : undefined,
+    background: tint ? `color-mix(in srgb, ${tint} 12%, var(--freesail-bg))` : undefined,
+  };
+  return (
+    <div className="fs-layout fs-slot" data-freesail-slot={component.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--freesail-space-xs, 4px)' }}>
+      {label ? <div className="fs-slot-label" style={{ fontSize: '0.85em', fontWeight: 600, color: 'var(--freesail-text-secondary)' }}>{label}</div> : null}
+      <div className="fs-slot-area" data-fs-drop-area="" style={area}>{children}</div>
+    </div>
+  );
+}
+
 /**
  * Tab - a single tab within a TabGroup. Has a title and a child.
  */
@@ -2703,9 +2739,14 @@ export function StatCard({ component, children }: FreesailComponentProps) {
 // Export catalog components map
 // =============================================================================
 
+// What moves, and what holds it: part of the components' definitions, never the agent's to set
+// (read by the renderer for core's move rules, as Freesail XR's catalog declares them).
+Object.assign(Card, { movable: true });
+Object.assign(Slot, { accepts: ['Card'] });
+
 export const standardCatalogComponents: Record<string, React.ComponentType<FreesailComponentProps>> = {
   Column, Row, Card, Text, Button, TextField, Icon, DateInput, TimeInput, Modal, Spacer,
   ChoicePickerSingleSelect, ChoicePickerMultiSelect,
-  FluidGrid, TabularGrid, CheckBox, Image, Divider, List, Tab, TabGroup,
+  FluidGrid, TabularGrid, CheckBox, Image, Divider, List, Slot, Tab, TabGroup,
   Video, AudioPlayer, Slider, Dropdown, BarChart, LineChart, PieChart, Sparkline, StatCard,
 };

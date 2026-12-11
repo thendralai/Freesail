@@ -247,7 +247,7 @@
         },
         {
           "type": "object",
-          "description": "A styled container with border and optional shadow. Two variants: 'raised' (default, elevated look with shadow and rounded corners) and 'flat' (no shadow, square corners, background matches the main surface). To make cards stretch to fill their parent's width, either set width to '100%' on the Card, or set align to 'stretch' on the parent Column. Key properties: child (required), variant ('raised'|'flat'), borderWeight (border thickness in px, default 1, 0 removes border), padding, width, height, align ('start'|'center'|'end'|'stretch', aligns children horizontally), justify ('start'|'center'|'end'|'between'|'around', distributes children vertically), zoomable. User-Writable: false.",
+          "description": "A styled container with border and optional shadow. Two variants: 'raised' (default, elevated look with shadow and rounded corners) and 'flat' (no shadow, square corners, background matches the main surface). To make cards stretch to fill their parent's width, either set width to '100%' on the Card, or set align to 'stretch' on the parent Column. Key properties: child (required), variant ('raised'|'flat'), borderWeight (border thickness in px, default 1, 0 removes border), padding, width, height, align ('start'|'center'|'end'|'stretch', aligns children horizontally), justify ('start'|'center'|'end'|'between'|'around', distributes children vertically), zoomable, moveScope, action. In a Slot (or with moveScope) the user can move it: drag it with a mouse, press and hold then drag on touch, or pick it up with Space and move it with the arrow keys; it goes into a Slot that takes it, and its data goes with it. User-Writable: false.",
           "properties": {
             "component": {
               "const": "Card"
@@ -300,6 +300,19 @@
             "child": {
               "$ref": "#/$defs/ComponentId",
               "description": "The ID of the single child component to be rendered inside the card. To display multiple elements, you MUST wrap them in a layout component (like Column or Row) and pass that container's ID here. Do NOT pass multiple IDs or a non-existent ID. Do NOT define the child component inline."
+            },
+            "moveScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global"
+              ],
+              "default": "local",
+              "description": "Where the user can move it: 'local' (into Slots on this surface) or 'global' (also into your other surfaces' Slots that accept from anywhere)."
+            },
+            "action": {
+              "$ref": "#/$defs/Action",
+              "description": "Sent once each time the user moves the card from one Slot into another (or to another place in its own), with 'move' added to the context: { from: { surfaceId, parent }, to: { surfaceId, parent, index } } (parent: the Slot's component id; index: its position there)."
             },
             "theme": {
               "$ref": "#/$defs/Theme",
@@ -913,6 +926,82 @@
                 "end",
                 "stretch"
               ]
+            }
+          },
+          "required": [
+            "component",
+            "children"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Slot": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A place things are put in: it holds Cards, and the user moves Cards into it, out of it and between Slots (drag with a mouse; press and hold, then drag, on touch; Space and the arrow keys from the keyboard). Cards are only ever moved into Slots. While the user carries a Card it would take, it shows its outline and where the Card would go. 'holds' narrows which Cards it takes, 'capacity' how many. Transparent (the default), it draws nothing but its outline while a Card it would take is carried; a colour tints its area. Its children are what it holds, in order (fixed ids, or a template over a data list); a Card the user puts in joins it, and its data goes with it. acceptScope 'global' also takes Cards from your other surfaces. Key properties: children (required), direction, holds, capacity, label, color, acceptScope. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Slot"
+            },
+            "children": {
+              "$ref": "#/$defs/ChildList",
+              "description": "What it holds: its Cards, in order (fixed ids, or a template over a data list). Cards the user moves in join it."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "vertical",
+                "horizontal"
+              ],
+              "default": "vertical",
+              "description": "The direction in which what it holds is laid out."
+            },
+            "holds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Which particular Cards it takes, as patterns; a Card is taken if it matches any. '*': any Card (the default). A component id ('task_milk') or a family of them ('task_*'). A data list's items ('/tasks/*': every item made from that list)."
+            },
+            "capacity": {
+              "type": "number",
+              "minimum": 1,
+              "description": "How many it holds. Default: no limit."
+            },
+            "label": {
+              "$ref": "#/$defs/DynamicString",
+              "description": "Optional words naming it (e.g. 'Later', 'Done'). Leave it out when what it holds, or what it is on, says what it is for."
+            },
+            "color": {
+              "type": "string",
+              "enum": [
+                "transparent",
+                "amber",
+                "blue",
+                "green",
+                "red",
+                "purple",
+                "teal",
+                "grey",
+                "white"
+              ],
+              "default": "transparent",
+              "description": "'transparent' (the default) draws nothing but its outline while a Card it would take is carried. A colour tints its area."
+            },
+            "acceptScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "global"
+              ],
+              "default": "local",
+              "description": "From where Cards can be moved into it: 'local' (from this surface only) or 'global' (also from your other surfaces, when the Card moved allows it too)."
             }
           },
           "required": [
@@ -1747,6 +1836,39 @@
       ],
       "unevaluatedProperties": false
     },
+    "sum": {
+      "type": "object",
+      "description": "Adds up a list: its numbers, or with 'field', that field of each item (e.g. the effort of each task in a day's list). Anything that is not a number counts as 0; an empty or missing list is 0. Combine with gt/lte to compare a total with a limit, e.g. a day's tasks against the hours free.",
+      "properties": {
+        "call": {
+          "const": "sum"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "$ref": "#/$defs/DynamicValue",
+              "description": "The list (usually a data path), e.g. {\"path\": \"/days/mon\"}."
+            },
+            "field": {
+              "$ref": "#/$defs/DynamicString",
+              "description": "Optional. The field of each item to add, e.g. 'effort'. Without it, the items themselves are added."
+            }
+          },
+          "required": [
+            "values"
+          ]
+        },
+        "returnType": {
+          "const": "number"
+        }
+      },
+      "required": [
+        "call",
+        "args"
+      ],
+      "unevaluatedProperties": false
+    },
     "numeric": {
       "type": "object",
       "description": "Returns true if the numeric value satisfies the given constraints. Takes two arguments: the value and an object with optional 'min' and/or 'max' number properties. Example: numeric(value, {min: 0, max: 100}) returns true if value is between 0 and 100. Always returns a boolean.",
@@ -2342,6 +2464,54 @@
       ],
       "unevaluatedProperties": false
     },
+    "moveComponent": {
+      "type": "object",
+      "allowedCallers": "rendererOrAgent",
+      "description": "Moves a Card, or one item of a list, into a Slot, under the same rules as a move by hand: what the Slot holds, its scopes and its room. The user sees it move. Name what moves with either 'component' (a fixed child's id) or 'item' (a list item's data path, e.g. '/tasks/0'). Returns the move, { from: { surfaceId, parent }, to: { surfaceId, parent, index } }, or one of these errors: not-accepted (the Slot does not take it), scope (not across surfaces), catalog, kind (a list item into fixed children, or the other way), full, id-clash, unknown-component, unknown-slot.",
+      "properties": {
+        "call": {
+          "const": "moveComponent"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string",
+              "description": "The id of the component to move (a fixed child). Give this or 'item'."
+            },
+            "item": {
+              "type": "string",
+              "description": "The data path of the list item to move, e.g. '/tasks/0'. Give this or 'component'."
+            },
+            "to": {
+              "type": "string",
+              "description": "The id of the Slot it goes into."
+            },
+            "toSurfaceId": {
+              "type": "string",
+              "description": "The surface that Slot is on, when it is not this one."
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Its position there, from 0. Default: at the end."
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "returnType": {
+          "const": "object"
+        }
+      },
+      "required": [
+        "call",
+        "args"
+      ],
+      "unevaluatedProperties": false
+    },
     "show": {
       "type": "object",
       "description": "Shows a component by its ID. Use this to make Modals or any other component visible.",
@@ -2610,6 +2780,9 @@
           "$ref": "#/functions/getLength"
         },
         {
+          "$ref": "#/functions/sum"
+        },
+        {
           "$ref": "#/functions/numeric"
         },
         {
@@ -2662,6 +2835,9 @@
         },
         {
           "$ref": "#/functions/lte"
+        },
+        {
+          "$ref": "#/functions/moveComponent"
         },
         {
           "$ref": "#/functions/show"
@@ -2793,37 +2969,6 @@
       },
       "additionalProperties": false
     },
-    "Checkable": {
-      "description": "Properties for components that support client-side checks.",
-      "type": "object",
-      "properties": {
-        "checks": {
-          "type": "array",
-          "description": "A list of checks to perform. These are function calls that must return a boolean indicating validity.",
-          "items": {
-            "$ref": "#/$defs/CheckRule"
-          }
-        }
-      }
-    },
-    "CheckRule": {
-      "type": "object",
-      "description": "A single validation rule applied to an input component.",
-      "properties": {
-        "condition": {
-          "$ref": "#/$defs/DynamicBoolean"
-        },
-        "message": {
-          "type": "string",
-          "description": "The error message to display if the check fails."
-        }
-      },
-      "required": [
-        "condition",
-        "message"
-      ],
-      "additionalProperties": false
-    },
     "Action": {
       "description": "Defines an interaction handler that can either trigger a server-side event or execute a local client-side function.",
       "oneOf": [
@@ -2872,6 +3017,37 @@
           "additionalProperties": false
         }
       ]
+    },
+    "Checkable": {
+      "description": "Properties for components that support client-side checks.",
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "description": "A list of checks to perform. These are function calls that must return a boolean indicating validity.",
+          "items": {
+            "$ref": "#/$defs/CheckRule"
+          }
+        }
+      }
+    },
+    "CheckRule": {
+      "type": "object",
+      "description": "A single validation rule applied to an input component.",
+      "properties": {
+        "condition": {
+          "$ref": "#/$defs/DynamicBoolean"
+        },
+        "message": {
+          "type": "string",
+          "description": "The error message to display if the check fails."
+        }
+      },
+      "required": [
+        "condition",
+        "message"
+      ],
+      "additionalProperties": false
     },
     "DynamicStringList": {
       "description": "An array of strings. Prefer a plain literal array for static values (e.g. [\"Option A\", \"Option B\"]). Use a DataBinding ({\"path\": \"...\"}) to read a list from the data model. Use a function call when the list must be computed at runtime.",
@@ -2953,6 +3129,9 @@
         },
         {
           "$ref": "#/components/List"
+        },
+        {
+          "$ref": "#/components/Slot"
         },
         {
           "$ref": "#/components/TabGroup"

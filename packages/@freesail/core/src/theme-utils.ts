@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 export type FreesailThemeMode = 'light' | 'dark';
 
 /** A plain map of CSS custom-property (or style) values, framework-agnostic. */

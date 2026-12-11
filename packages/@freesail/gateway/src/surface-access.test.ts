@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { describe, it, expect } from 'vitest';
 import { validateAgentSurfaceAccess, validateComponentIds, validateDataModelPath } from './surface-access.js';
 
@@ -112,6 +114,13 @@ describe('validateDataModelPath', () => {
 
   it('rejects paths starting with __  with nested segment', () => {
     expect(validateDataModelPath('/__componentState/modal/visible')).not.toBeNull();
+  });
+
+  it('rejects a whole data model with reserved keys at its top, and allows one without', () => {
+    expect(validateDataModelPath('/', { __componentState: { modal: { visible: false } } })).not.toBeNull();
+    expect(validateDataModelPath(undefined, { tasks: [], __x: 1 })).not.toBeNull();
+    expect(validateDataModelPath('/', { tasks: [{ __note: 'nested keys are data' }] })).toBeNull();
+    expect(validateDataModelPath('/tasks', { __looks: 'reserved' })).toBeNull();
   });
 });
 

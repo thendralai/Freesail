@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview freesail validate catalog
  *
@@ -55,7 +57,7 @@ interface CatalogConfig {
   title?: string;
   description?: string;
   /** Which renderer the catalog's components are implemented for. Defaults to 'react' for catalogs predating this field. */
-  framework: 'react' | 'lit';
+  framework: 'react' | 'lit' | 'iwsdk';
 }
 
 
@@ -74,7 +76,7 @@ function buildConfigFromEntry(packageDir: string, entry: Record<string, unknown>
   const prefix = name.replace(/[-_]catalog$/, '').replace(/-/g, '_');
   const absJsonPath = path.join(srcPath, catalogFile);
   const jsonFile = fs.existsSync(absJsonPath) ? catalogFile : null;
-  const framework = entry['framework'] === 'lit' ? 'lit' : 'react';
+  const framework = entry['framework'] === 'lit' || entry['framework'] === 'iwsdk' ? entry['framework'] : 'react';
   return {
     name, packagePath: packageDir, srcPath, jsonFile, prefix, framework,
     catalogId: entry['catalogId'] as string | undefined,
@@ -432,7 +434,7 @@ function validateCatalog(config: CatalogConfig): boolean {
     }
   }
 
-  const componentsFileName = config.framework === 'lit' ? 'components.ts' : 'components.tsx';
+  const componentsFileName = config.framework === 'react' ? 'components.tsx' : 'components.ts';
   const componentsPath = path.join(config.srcPath, 'components', componentsFileName);
   if (jsonComponents.length > 0) {
     if (!fs.existsSync(componentsPath)) {

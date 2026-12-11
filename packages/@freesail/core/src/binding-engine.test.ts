@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { describe, it, expect } from 'vitest';
 import type { A2UIComponent, FunctionCall } from './protocol.js';
 import type { FunctionLookup, FunctionImplementation } from './registry.js';
@@ -167,6 +169,20 @@ describe('resolveDataBindings', () => {
 // ---------------------------------------------------------------------------
 
 describe('evaluateFunction', () => {
+  it('gives undefined for a throwing implementation, so a binding never breaks drawing; with throwOnError the error reaches the caller', () => {
+    const registry = new FakeLookup({ boom: () => { throw new Error('boom'); }, id: (v: unknown) => v });
+    const errors = console.error;
+    console.error = () => {};
+    try {
+      expect(evaluateFunction({ call: 'boom', args: [] as any }, {}, 'cat1', registry)).toBeUndefined();
+      expect(() => evaluateFunction({ call: 'boom', args: [] as any }, {}, 'cat1', registry, undefined, { throwOnError: true })).toThrow('boom');
+      // A nested call's error too.
+      expect(() => evaluateFunction({ call: 'id', args: [{ call: 'boom', args: [] }] as any }, {}, 'cat1', registry, undefined, { throwOnError: true })).toThrow('boom');
+    } finally {
+      console.error = errors;
+    }
+  });
+
   it('calls the resolved function with positional array args', () => {
     const registry = new FakeLookup({ add: (a: number, b: number) => a + b });
     const call: FunctionCall = { call: 'add', args: [2, 3] as any };
@@ -180,6 +196,18 @@ describe('evaluateFunction', () => {
     );
     const call: FunctionCall = { call: 'greet', args: { name: 'Ada', greeting: 'Hi' } };
     expect(evaluateFunction(call, {}, 'cat1', registry)).toBe('Hi, Ada!');
+  });
+
+  it('keeps each named arg in its own position when an earlier optional one is left out', () => {
+    const seen: unknown[][] = [];
+    const registry = new FakeLookup(
+      { fmt: (...args: unknown[]) => { seen.push(args); return args.length; } },
+      { fmt: ['value', 'fractionDigits', 'useGrouping'] }
+    );
+    evaluateFunction({ call: 'fmt', args: { value: 1234, useGrouping: false } }, {}, 'cat1', registry);
+    // Trailing params left out are not passed at all, as before.
+    evaluateFunction({ call: 'fmt', args: { value: 1234 } }, {}, 'cat1', registry);
+    expect(seen).toEqual([[1234, undefined, false], [1234]]);
   });
 
   it('spreads a single array-valued arg into positional args (robustness case)', () => {

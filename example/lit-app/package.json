@@ -1,17 +1,19 @@
 {
-  "name": "freesail-lit-example",
+  "name": "freesail-basic-lit",
   "version": "0.9.6",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@freesail/standard-catalog-lit": "^0.9.6",
+    "@freesail/core": "^0.9.6",
     "@freesail/lit": "^0.9.6",
-    "freesail": "*",
+    "@freesail/standard-catalog-lit": "^0.9.6",
     "lit": "^3.2.0"
   },
   "devDependencies": {

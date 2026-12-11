@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { defineConfig } from 'tsup';
 import { copyFileSync, mkdirSync, readdirSync, existsSync } from 'fs';
 import { join } from 'path';

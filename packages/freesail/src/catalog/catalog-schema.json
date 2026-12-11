@@ -214,6 +214,10 @@
           "type": "string",
           "description": "What the function does. Shown in the system prompt."
         },
+        "allowedCallers": {
+          "enum": ["rendererOnly", "rendererOrAgent"],
+          "description": "Who may call the function. rendererOnly (the default when left out): only the renderer, for a component (its actions, its bound properties); the agent reaches it through updateComponents. rendererOrAgent: the agent may also call it on its own with invoke_catalog_function (for example moving a component between slots)."
+        },
         "properties": {
           "type": "object",
           "description": "JSON Schema properties for the call object: call (const discriminator), args (named arguments), returnType (const return type).",

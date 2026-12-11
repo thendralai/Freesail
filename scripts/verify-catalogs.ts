@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @deprecated Use `freesail validate catalog` instead.
  * This script is kept for backwards compatibility with existing monorepo `verify` npm scripts.

@@ -1,0 +1,19 @@
+{
+  "includes": {
+    "@freesail/xr-catalog-iwsdk": {
+      "catalogPath": "dist/xr-catalog.json",
+      "components": [
+        "Row",
+        "Column",
+        "Card",
+        "Text"
+      ],
+      "functions": [
+        "formatString",
+        "formatNumber",
+        "formatDate",
+        "now"
+      ]
+    }
+  }
+}

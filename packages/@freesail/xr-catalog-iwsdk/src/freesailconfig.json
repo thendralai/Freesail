@@ -1,0 +1,9 @@
+{
+  "catalog": {
+    "catalogFile": "xr-catalog.json",
+    "catalogId": "https://freesail.ai/catalogs/xr-catalog-v1.json",
+    "title": "Freesail XR Catalog",
+    "description": "Physical, hands-first spatial components for headsets: cards you pick up, slots you drop them on, and groups that hold them. Surfaces using this catalog should be created with a spatial block (what they are attached to); the headset decides where and how big everything is.",
+    "framework": "iwsdk"
+  }
+}

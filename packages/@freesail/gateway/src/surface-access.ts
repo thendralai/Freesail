@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Surface access validation for MCP operations.
  *
@@ -25,8 +27,8 @@ export function validateAgentSurfaceAccess(surfaceId: string, operation: string)
       return `Invalid client-managed surface ID '${surfaceId}'. It must start with '__' and contain only alphanumeric characters.`;
     }
 
-    if (operation === 'create_surface' || operation === 'delete_surface') {
-      return `Agents are not permitted to create or delete client-managed surfaces ('${surfaceId}').`;
+    if (operation === 'create_surface' || operation === 'delete_surface' || operation === 'update_surface') {
+      return `Agents are not permitted to create, delete or update client-managed surfaces ('${surfaceId}').`;
     }
   } else {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_]*$/.test(surfaceId)) {
@@ -63,9 +65,14 @@ export function validateComponentIds(components: { id?: string }[]): string | nu
  *
  * @returns An error string if the path is invalid, null if permitted.
  */
-export function validateDataModelPath(path: string | undefined): string | null {
+export function validateDataModelPath(path: string | undefined, value?: unknown): string | null {
   if (path && path.replace(/^\/+/, '').startsWith('__')) {
     return `Data model paths starting with '__' are reserved for client-side use. Agents cannot write to '${path}'.`;
+  }
+  // Replacing the whole data model: its top-level keys are paths too.
+  if ((!path || path === '/') && value && typeof value === 'object' && !Array.isArray(value)) {
+    const reserved = Object.keys(value).find((k) => k.startsWith('__'));
+    if (reserved) return `Data model keys starting with '__' are reserved for client-side use. Agents cannot write '${reserved}'.`;
   }
   return null;
 }

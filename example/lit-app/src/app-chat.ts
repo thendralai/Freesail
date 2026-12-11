@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Minimal chat panel for the Lit example.
  *
@@ -8,7 +10,7 @@
  * Freesail catalog/registry system. The wire contract is intentionally
  * identical to ChatInput's: dispatch a `usr_msg` action with `{ text }` on
  * the `__chat` surface — see @freesail/chat-catalog's ChatInput component and
- * example/agent's langchain-agent.ts (which special-cases exactly this
+ * the agent (example/agent) (which special-cases exactly this
  * action name + surfaceId) for the other end of this contract.
  */
 
@@ -24,6 +26,8 @@ interface ChatDataModel {
 }
 
 export class AppChatElement extends LitElement {
+  /** What was said before in this thread (signed in), shown when the chat starts. */
+  history: Array<{ role: string; content: string; timestamp?: string }> = [];
   private readonly _chat: SurfaceController;
   private _bootstrapped = false;
   private _draft = '';
@@ -60,7 +64,7 @@ export class AppChatElement extends LitElement {
       // Placeholder catalogId — this surface is never rendered via <freesail-surface>/the
       // registry, so no real catalog needs to be registered for it.
       ctx.surfaceManager.createSurface({ surfaceId: CHAT_SURFACE_ID, catalogId: 'native-chat', sendDataModel: false });
-      ctx.surfaceManager.updateDataModel(CHAT_SURFACE_ID, '/', { messages: [], isTyping: false, stream: { token: '', active: false } });
+      ctx.surfaceManager.updateDataModel(CHAT_SURFACE_ID, '/', { messages: this.history, isTyping: false, stream: { token: '', active: false } });
     }
   }
 

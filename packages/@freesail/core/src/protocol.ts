@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview A2UI Protocol Type Definitions (v0.9)
  *
@@ -8,6 +10,8 @@
  * @see docs/a2ui_protocol.md
  * @version 0.9
  */
+
+import type { SpatialBlock, Environment, AnchorSpec, SurfaceOrientation } from './spatial-protocol.js';
 
 // =============================================================================
 // Core Types
@@ -214,6 +218,11 @@ export interface CreateSurfaceMessage extends A2UIMessageBase {
     catalogId: CatalogId;
     /** If true, client sends full data model with every action */
     sendDataModel?: boolean;
+    /**
+     * Freesail XR: what the surface is attached to and how important it
+     * is. Ignored by 2D renderers. Never contains coordinates.
+     */
+    spatial?: SpatialBlock;
   };
 }
 
@@ -256,6 +265,35 @@ export interface DeleteSurfaceMessage extends A2UIMessageBase {
 }
 
 /**
+ * Changes a surface's own settings (not its components or data). Only the
+ * fields given change.
+ */
+export interface UpdateSurfaceMessage extends A2UIMessageBase {
+  updateSurface: {
+    surfaceId: SurfaceId;
+    /**
+     * Put the surface away (true), kept whole and live, out of sight, or bring
+     * it back as it is now (false). Sent only to clients that declare the
+     * `hiddenSurfaces` capability.
+     */
+    hidden?: boolean;
+    /**
+     * Spatial clients: make it the primary surface on its anchor (true: any
+     * other primary there stops being one), or no longer primary (false).
+     */
+    primary?: boolean;
+    /**
+     * Spatial clients: attach it somewhere else (as `spatial.anchor` on
+     * createSurface). The headset places it there again, even where the user
+     * had put it by hand.
+     */
+    anchor?: AnchorSpec;
+    /** Spatial clients: stand it up or lay it down (as `spatial.orientation`). */
+    orientation?: SurfaceOrientation;
+  };
+}
+
+/**
  * Requests the client to send back the current data model for a surface.
  * The client responds with an action named '__get_data_model_response'
  * containing the full data model in the action context.
@@ -265,6 +303,18 @@ export interface GetDataModelMessage extends A2UIMessageBase {
     /** The surface to get the data model for */
     surfaceId: SurfaceId;
   };
+}
+
+/**
+ * Added to a moved component's action context when the user moves it into
+ * another container (or reorders it within one): which container it left and
+ * which it joined, with its position there. Containers are named by component
+ * id; across surfaces, the surfaces differ. Sent by every renderer that
+ * lets the user move things (Freesail XR; React and Lit, 28 Nov 2026).
+ */
+export interface MoveContext {
+  from: { surfaceId: string; parent: string };
+  to: { surfaceId: string; parent: string; index: number };
 }
 
 /**
@@ -278,6 +328,61 @@ export interface GetComponentTreeMessage extends A2UIMessageBase {
     surfaceId: SurfaceId;
   };
 }
+
+/**
+ * The room itself, as the source of actions about the physical world rather
+ * than one of the agent's surfaces: the user pointed at something, the anchor
+ * targets changed, a surface could not go where it was asked, the spatial
+ * model answer. Client-managed (the `__` prefix) and never created as a
+ * surface; actions from it are routed by session. Headset clients only.
+ */
+export const SPATIAL_SURFACE = '__spatial' as SurfaceId;
+
+/**
+ * Requests a snapshot of the client's spatial model (headset renderers that
+ * advertise the `spatialModel` capability): the room, where the user is,
+ * their gaze and hands, and a camera photo, each only as far as the user
+ * allows. Never a stream. The client responds with an action named
+ * '__get_spatial_model_response' on the '__spatial' surface whose context
+ * holds `requestId`, `model`, and `image` ({ mimeType, data } in base64) when
+ * a photo was taken. The gateway passes it through and stores nothing.
+ */
+export interface GetSpatialModelMessage extends A2UIMessageBase {
+  getSpatialModel: {
+    /** Correlates the response with the request. */
+    requestId: string;
+    /** Senses wanted (room, position, gaze, view); default all that are allowed except `view` (a photo only when asked for by name). */
+    include?: string[];
+    /** With view: a picked point (point-1, ...) whose photo, taken when the user pinched, is wanted. */
+    focus?: string;
+  };
+}
+
+/**
+ * Asks the client to run one of its catalog's functions for the agent: one
+ * that stands on its own rather than being part of a component (a component's
+ * own functions are reached through updateComponents). Only functions the
+ * catalog marks `"allowedCallers": "rendererOrAgent"` are sent, so a client is asked only for
+ * what its catalog says it does. The client runs the function as it would for
+ * a control, and responds with an action named '__invoke_function_response' on
+ * the same surface whose context holds `requestId` and either `ok: true` with
+ * the function's `value`, or `ok: false` with an `error` code.
+ */
+export interface InvokeFunctionMessage extends A2UIMessageBase {
+  invokeFunction: {
+    /** Correlates the response with the request. */
+    requestId: string;
+    /** The surface it acts on; its catalog holds the function. */
+    surfaceId: SurfaceId;
+    /** The function's name in that catalog. */
+    call: string;
+    /** Its arguments, by name, as the catalog's schema describes them. */
+    args?: Record<string, unknown>;
+  };
+}
+
+/** The action a client answers an InvokeFunctionMessage with. */
+export const INVOKE_FUNCTION_RESPONSE = '__invoke_function_response';
 
 // =============================================================================
 // Client -> Server Messages (Upstream via HTTP POST)
@@ -299,6 +404,11 @@ export interface ActionMessage extends A2UIMessageBase {
     timestamp: string;
     /** Contextual data resolved from the action definition */
     context: Record<string, unknown>;
+    /**
+     * Freesail XR: compact scene summary (device profile, anchor target
+     * names, selection) from a spatial client. Passed to the agent untouched.
+     */
+    environment?: Environment;
   };
 }
 
@@ -335,9 +445,23 @@ export interface ErrorMessage extends A2UIMessageBase {
 /**
  * Client capabilities sent with every upstream message.
  */
+/**
+ * The renderer a client draws with, as it declares itself (29 Nov 2026).
+ * `name` is the renderer's own open id ('react', 'lit', 'iwsdk'); `kind` is
+ * what the agent's system prompt depends on: 'page' (a browser page) or
+ * 'spatial' (a headset), open for others. Set by each renderer package,
+ * never by the app.
+ */
+export interface ClientRenderer {
+  name: string;
+  kind: 'page' | 'spatial' | (string & {});
+}
+
 export interface A2UIClientCapabilities {
   /** List of supported catalog IDs */
   catalogs: CatalogId[];
+  /** The renderer it draws with: the gateway gives the agent the system prompt for its kind. */
+  renderer?: ClientRenderer;
   /** Optional custom capabilities */
   [key: string]: unknown;
 }
@@ -364,8 +488,11 @@ export type DownstreamMessage =
   | UpdateComponentsMessage
   | UpdateDataModelMessage
   | DeleteSurfaceMessage
+  | UpdateSurfaceMessage
   | GetDataModelMessage
-  | GetComponentTreeMessage;
+  | GetComponentTreeMessage
+  | GetSpatialModelMessage
+  | InvokeFunctionMessage;
 
 /**
  * All possible client-to-server (upstream) messages.
@@ -424,12 +551,24 @@ export function isDeleteSurfaceMessage(msg: A2UIMessage): msg is DeleteSurfaceMe
   return 'deleteSurface' in msg;
 }
 
+export function isUpdateSurfaceMessage(msg: A2UIMessage): msg is UpdateSurfaceMessage {
+  return 'updateSurface' in msg;
+}
+
 export function isGetDataModelMessage(msg: A2UIMessage): msg is GetDataModelMessage {
   return 'getDataModel' in msg;
 }
 
 export function isGetComponentTreeMessage(msg: A2UIMessage): msg is GetComponentTreeMessage {
   return 'getComponentTree' in msg;
+}
+
+export function isGetSpatialModelMessage(msg: A2UIMessage): msg is GetSpatialModelMessage {
+  return 'getSpatialModel' in msg;
+}
+
+export function isInvokeFunctionMessage(msg: A2UIMessage): msg is InvokeFunctionMessage {
+  return 'invokeFunction' in msg;
 }
 
 export function isActionMessage(msg: A2UIMessage): msg is ActionMessage {
@@ -446,8 +585,11 @@ export function isDownstreamMessage(msg: A2UIMessage): msg is DownstreamMessage 
     isUpdateComponentsMessage(msg) ||
     isUpdateDataModelMessage(msg) ||
     isDeleteSurfaceMessage(msg) ||
+    isUpdateSurfaceMessage(msg) ||
     isGetDataModelMessage(msg) ||
-    isGetComponentTreeMessage(msg)
+    isGetComponentTreeMessage(msg) ||
+    isGetSpatialModelMessage(msg) ||
+    isInvokeFunctionMessage(msg)
   );
 }
 

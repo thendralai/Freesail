@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * Traverse a nested object/array by JSON pointer or relative path.
  * Returns undefined if the path doesn't exist or data is nullish.

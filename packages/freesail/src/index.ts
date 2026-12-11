@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 // packages/freesail/src/index.ts
 
 // 1. Core is always available at the top level (Flat)

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 /**
  * @fileoverview Freesail Lit Reactive Controllers
  *
@@ -13,7 +15,7 @@
 
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { ContextConsumer } from '@lit/context';
-import type { Surface, SurfaceId, JsonPointer, ComponentId, FreesailContextValue } from '@freesail/core';
+import type { Surface, SurfaceId, JsonPointer, ComponentId, FreesailContextValue, ShelfItem, SurfaceShelf } from '@freesail/core';
 import { getDataAtPath } from '@freesail/core';
 import { freesailContext } from './context.js';
 
@@ -100,7 +102,11 @@ export class SurfaceController implements ReactiveController {
     const unsubData = manager.on('dataModelUpdated', (updatedId: SurfaceId) => {
       if (updatedId === this.surfaceId) refresh();
     });
-    this.unsubscribers = [unsubCreate, unsubDelete, unsubComponents, unsubData];
+    // Minimized or restored: drawn, or not.
+    const unsubHidden = manager.on('surfaceHiddenChanged', (changedId: SurfaceId) => {
+      if (changedId === this.surfaceId) refresh();
+    });
+    this.unsubscribers = [unsubCreate, unsubDelete, unsubComponents, unsubData, unsubHidden];
     this.host.requestUpdate();
   }
 
@@ -218,7 +224,8 @@ export class SurfacesController implements ReactiveController {
     refresh();
     const unsubCreate = manager.on('surfaceCreated', refresh);
     const unsubDelete = manager.on('surfaceDeleted', refresh);
-    this.unsubscribers = [unsubCreate, unsubDelete];
+    const unsubHidden = manager.on('surfaceHiddenChanged', refresh);
+    this.unsubscribers = [unsubCreate, unsubDelete, unsubHidden];
   }
 
   private _unbind(): void {
@@ -229,6 +236,63 @@ export class SurfacesController implements ReactiveController {
   hostConnected(): void {}
   hostDisconnected(): void {
     this._unbind();
+  }
+}
+
+/**
+ * Reactive controller mirroring @freesail/react's useShelf: the Minimized
+ * list and the recycle bin, kept current, and the user's actions on them.
+ */
+export class ShelfController implements ReactiveController {
+  /** Minimized surfaces, most recently minimized first. */
+  minimized: ShelfItem[] = [];
+  /** The recycle bin, most recently deleted first. */
+  bin: ShelfItem[] = [];
+  /** The provider's shelf, once the context is known. */
+  shelf: SurfaceShelf | undefined;
+
+  private readonly host: Host;
+  private unsubscribe?: () => void;
+  private readonly consumer: ContextConsumer<typeof freesailContext, Host>;
+
+  constructor(host: Host) {
+    this.host = host;
+    host.addController(this);
+    this.consumer = new ContextConsumer(host, {
+      context: freesailContext,
+      subscribe: true,
+      callback: (value) => this._bind(value),
+    });
+  }
+
+  minimize(surfaceId: SurfaceId | string): boolean { return this.shelf?.minimize(surfaceId) ?? false; }
+  restore(surfaceId: SurfaceId | string): boolean { return this.shelf?.restore(surfaceId) ?? false; }
+  /** Delete into the recycle bin. */
+  remove(surfaceId: SurfaceId | string): boolean { return this.shelf?.delete(surfaceId) ?? false; }
+  restoreFromBin(surfaceId: SurfaceId | string): boolean { return this.shelf?.restoreFromBin(surfaceId) ?? false; }
+  /** Remove one from the bin for good. */
+  discard(surfaceId: SurfaceId | string): boolean { return this.shelf?.discard(surfaceId) ?? false; }
+  clearBin(): void { this.shelf?.clearBin(); }
+
+  private _bind(ctx: FreesailContextValue): void {
+    if (ctx.shelf === this.shelf) return;
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.shelf = ctx.shelf;
+    const refresh = () => {
+      this.minimized = this.shelf?.minimized() ?? [];
+      this.bin = this.shelf?.bin() ?? [];
+      this.host.requestUpdate();
+    };
+    refresh();
+    if (this.shelf) this.unsubscribe = this.shelf.onChange(refresh);
+  }
+
+  hostConnected(): void {}
+  hostDisconnected(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.shelf = undefined;
   }
 }
 

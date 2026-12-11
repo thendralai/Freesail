@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { createContext, useContext } from 'react';
 import type { FreesailThemeMode, FreesailThemeTokens } from './theme-utils.js';
 import { defaultLightTokens } from './theme-utils.js';

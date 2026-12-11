@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { SurfaceManager, createSurfaceManager } from './surface.js';
+import type { ComponentId } from './protocol.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -190,6 +193,33 @@ describe('SurfaceManager.updateComponents', () => {
     expect(handler).toHaveBeenCalledWith('s1', expect.any(Array));
   });
 
+  it('removes components (moved to another surface) and says so', () => {
+    const handler = vi.fn();
+    manager.createSurface({ surfaceId: 's1', catalogId: 'cat1' });
+    manager.updateComponents('s1', [textComponent('root'), textComponent('fruit')]);
+    manager.on('componentsUpdated', handler);
+    expect(manager.removeComponents('s1', ['fruit' as ComponentId])).toBe(true);
+    expect([...manager.getSurface('s1')!.components.keys()]).toEqual(['root']);
+    expect(handler).toHaveBeenCalledWith('s1', [expect.objectContaining({ id: 'root' })]);
+    expect(manager.removeComponents('nonexistent', [])).toBe(false);
+  });
+
+  it('an update of one component replaces just that one, whole; the rest of the tree stays', () => {
+    manager.createSurface({ surfaceId: 's1', catalogId: 'cat1' });
+    manager.updateComponents('s1', [
+      { id: 'root', component: 'Column', children: ['peg', 'ball'] },
+      { id: 'peg', component: 'Piece', variant: 'peg', label: 'Peg' },
+      { id: 'ball', component: 'Piece', variant: 'ball' },
+    ] as never);
+    manager.updateComponents('s1', [{ id: 'peg', component: 'Piece', variant: 'peg', moveScope: 'global' }] as never);
+    const components = manager.getSurface('s1')!.components;
+    expect([...components.keys()]).toEqual(['root', 'peg', 'ball']);
+    // Whole: what the update left out is gone from that component.
+    expect(components.get('peg' as ComponentId)).toEqual({ id: 'peg', component: 'Piece', variant: 'peg', moveScope: 'global' });
+    expect(components.get('ball' as ComponentId)).toEqual({ id: 'ball', component: 'Piece', variant: 'ball' });
+    expect(manager.getSurface('s1')!.rootId).toBe('root');
+  });
+
   it('returns false and emits error for unknown surface', () => {
     const errorHandler = vi.fn();
     manager.on('error', errorHandler);
@@ -366,6 +396,28 @@ describe('SurfaceManager.getOrphanComponents', () => {
     manager.createSurface({ surfaceId: 's1', catalogId: 'cat1' });
     expect(manager.getOrphanComponents('s1')).toHaveLength(0);
   });
+
+  it('removes a component still unreachable at the next check, and tells the agent nothing', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const updated = vi.fn();
+    manager.createSurface({ surfaceId: 's1', catalogId: 'cat1' });
+    manager.updateComponents('s1', [
+      { id: 'root', component: 'Column', children: ['text1'] },
+      textComponent('text1'),
+      textComponent('orphan'),
+      textComponent('later'),
+    ]);
+    manager.on('componentsUpdated', updated);
+    // First check: noticed, not removed (it may be wired up by the agent's next call).
+    vi.advanceTimersByTime(30_000);
+    expect(manager.getSurface('s1')!.components.has('orphan')).toBe(true);
+    manager.updateComponents('s1', [{ id: 'root', component: 'Column', children: ['text1', 'later'] }]);
+    // Next check: still unreachable, so removed and logged; the one wired up stays.
+    vi.advanceTimersByTime(30_000);
+    expect([...manager.getSurface('s1')!.components.keys()].sort()).toEqual(['later', 'root', 'text1']);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('orphan'));
+    info.mockRestore();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -391,5 +443,95 @@ describe('SurfaceManager event subscription', () => {
     unsub();
     manager.createSurface({ surfaceId: 's1', catalogId: 'cat1' });
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Freesail XR block
+// ---------------------------------------------------------------------------
+
+describe('SurfaceManager spatial block', () => {
+  const managers: SurfaceManager[] = [];
+  const track = (m: SurfaceManager) => (managers.push(m), m);
+  afterEach(() => managers.splice(0).forEach((m) => m.dispose()));
+
+  it('stores spatial on create and leaves it absent otherwise', () => {
+    const mgr = track(new SurfaceManager());
+    const s = mgr.createSurface({ surfaceId: 'cards', catalogId: 'cat', spatial: { anchor: 'table' } });
+    expect(s.spatial).toEqual({ anchor: 'table' });
+    const plain = mgr.createSurface({ surfaceId: 'plain', catalogId: 'cat' });
+    expect('spatial' in plain).toBe(false);
+  });
+
+  it('updates spatial when createSurface is repeated', () => {
+    const mgr = track(new SurfaceManager());
+    mgr.createSurface({ surfaceId: 'cards', catalogId: 'cat', spatial: { anchor: 'table' } });
+    const s = mgr.createSurface({ surfaceId: 'cards', catalogId: 'cat', spatial: { anchor: 'wall' } });
+    expect(s.spatial).toEqual({ anchor: 'wall' });
+  });
+
+  it('round-trips spatial through snapshot and restore', () => {
+    const mgr = track(new SurfaceManager());
+    mgr.createSurface({ surfaceId: 'week', catalogId: 'cat', spatial: { anchor: { beside: 'cards' } } });
+    mgr.createSurface({ surfaceId: 'plain', catalogId: 'cat' });
+    const snap = mgr.snapshot();
+    expect(snap.find((s) => s.id === 'plain')).not.toHaveProperty('spatial');
+    const restored = track(new SurfaceManager());
+    restored.restore(snap);
+    expect(restored.getSurface('week')?.spatial).toEqual({ anchor: { beside: 'cards' } });
+  });
+});
+
+describe('SurfaceManager hidden surfaces', () => {
+  const managers: SurfaceManager[] = [];
+  const track = (m: SurfaceManager) => (managers.push(m), m);
+  afterEach(() => managers.splice(0).forEach((m) => m.dispose()));
+
+  it('hides a surface and shows it again, telling listeners only when it changes', () => {
+    const mgr = track(new SurfaceManager());
+    mgr.createSurface({ surfaceId: 'notes', catalogId: 'cat' });
+    const changes: Array<[string, boolean]> = [];
+    mgr.on('surfaceHiddenChanged', (id, hidden) => changes.push([id, hidden]));
+    expect(mgr.isHidden('notes')).toBe(false);
+    expect(mgr.setHidden('notes', true)).toBe(true);
+    expect(mgr.setHidden('notes', true)).toBe(true);
+    expect(mgr.isHidden('notes')).toBe(true);
+    expect(typeof mgr.getSurface('notes')?.hiddenAt).toBe('number');
+    mgr.setHidden('notes', false);
+    expect('hiddenAt' in mgr.getSurface('notes')!).toBe(false);
+    expect(changes).toEqual([['notes', true], ['notes', false]]);
+    expect(mgr.setHidden('missing', true)).toBe(false);
+  });
+
+  it('keeps a hidden surface live: the agent\'s changes apply as usual', () => {
+    const mgr = track(new SurfaceManager());
+    mgr.createSurface({ surfaceId: 'notes', catalogId: 'cat' });
+    mgr.setHidden('notes', true);
+    expect(mgr.updateComponents('notes', [textComponent('root') as never])).toBe(true);
+    expect(mgr.updateDataModel('notes', '/count', 2)).toBe(true);
+    expect(mgr.getSurface('notes')?.components.size).toBe(1);
+    expect(mgr.getDataModel('notes')).toEqual({ count: 2 });
+    expect(mgr.isHidden('notes')).toBe(true);
+  });
+
+  it('round-trips hidden through snapshot and restore', () => {
+    const mgr = track(new SurfaceManager());
+    mgr.createSurface({ surfaceId: 'notes', catalogId: 'cat' });
+    mgr.createSurface({ surfaceId: 'plain', catalogId: 'cat' });
+    mgr.setHidden('notes', true);
+    const snap = mgr.snapshot();
+    expect(snap.find((s) => s.id === 'plain')).not.toHaveProperty('hiddenAt');
+    const restored = track(new SurfaceManager());
+    restored.restore(snap);
+    expect(restored.isHidden('notes')).toBe(true);
+    expect(restored.isHidden('plain')).toBe(false);
+
+    // Restored over an existing surface, the change is announced.
+    const existing = track(new SurfaceManager());
+    existing.createSurface({ surfaceId: 'notes', catalogId: 'cat' });
+    const changes: boolean[] = [];
+    existing.on('surfaceHiddenChanged', (_id, hidden) => changes.push(hidden));
+    existing.restore(snap.filter((s) => s.id === 'notes'));
+    expect(changes).toEqual([true]);
   });
 });

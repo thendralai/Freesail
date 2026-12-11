@@ -1,154 +1,87 @@
 #!/bin/bash
-# Run the complete Freesail stack: Gateway + Agent + UI
-# Usage: ./run-all.sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Thendral AI Ltd.
+# Run a basic Freesail stack: the gateway, the basic agent and a UI.
+# Usage: example/run-all.sh
+#        UI_APP=lit-app example/run-all.sh   # the Lit app instead of the React app
 #
-# Configure via .env in this directory (copy .env.example to .env).
+# The agent's settings (a model provider's key) are in example/agent/.env:
+# copy agent/.env.example there and fill it in.
 #
-# The gateway, agent, and UI all run as independent processes:
-#   - Gateway: MCP Streamable HTTP (port 3000, localhost only) + A2UI HTTP/SSE (port 3001, all interfaces)
-#   - Agent:   Connects to gateway MCP
-#   - UI:      Vite dev server (port 5173, all interfaces)
+#   - Gateway: MCP for the agent (port 3000, localhost only), A2UI over HTTP/SSE for the UI (port 3001)
+#   - Agent:   connects to the gateway's MCP and claims each client that connects
+#   - UI:      Vite dev server (React on 5173, Lit on 5174)
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+UI_APP="${UI_APP:-react-app}"
+case "$UI_APP" in
+  react-app) UI_PORT=5173 ;;
+  lit-app) UI_PORT=5174 ;;
+  *) echo "UI_APP is react-app or lit-app"; exit 1 ;;
+esac
+MCP_PORT="${MCP_PORT:-3000}"
+GATEWAY_PORT="${GATEWAY_PORT:-3001}"
 
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
 
-# Load .env if present
-if [ -f "$SCRIPT_DIR/agent/.env" ]; then
-  set -a
-  # shellcheck source=/dev/null
-  echo -e "${BLUE}Loading environment variables from .env...${NC}"
-  source "$SCRIPT_DIR/agent/.env"
-  set +a
+if [ ! -f "$SCRIPT_DIR/agent/.env" ] && [ -z "${ANTHROPIC_API_KEY:-}${OPENAI_API_KEY:-}${GOOGLE_API_KEY:-}" ]; then
+  echo -e "${RED}The agent needs a model provider's key:${NC} copy example/agent/.env.example to .env there and fill it in."
+  exit 1
 fi
 
-# Colors for output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+# Stop if an earlier run is still listening.
+BUSY=""
+for PORT in "$MCP_PORT" "$GATEWAY_PORT" "$UI_PORT"; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then BUSY="$BUSY $PORT"; fi
+done
+if [ -n "$BUSY" ]; then
+  echo -e "${RED}Already in use:${BUSY}.${NC} An earlier run may still be going; stop it first."
+  exit 1
+fi
 
-# PIDs for cleanup
-GATEWAY_PID=""
-AGENT_PID=""
-UI_PID=""
-
+GATEWAY_PID=""; AGENT_PID=""; UI_PID=""
 cleanup() {
   echo ""
   echo -e "${YELLOW}Shutting down...${NC}"
-  
-  [ -n "$UI_PID" ] && kill $UI_PID 2>/dev/null && echo "Stopped UI"
-  [ -n "$AGENT_PID" ] && kill $AGENT_PID 2>/dev/null && echo "Stopped agent"
-  [ -n "$GATEWAY_PID" ] && kill $GATEWAY_PID 2>/dev/null && echo "Stopped gateway"
-  npm run clean
+  [ -n "$UI_PID" ] && kill "$UI_PID" 2>/dev/null
+  [ -n "$AGENT_PID" ] && kill "$AGENT_PID" 2>/dev/null
+  [ -n "$GATEWAY_PID" ] && kill "$GATEWAY_PID" 2>/dev/null
   exit 0
 }
-
 trap cleanup SIGINT SIGTERM
 
-# Check for Google API key (can be set in .env)
-if [ -z "$GOOGLE_API_KEY" ] && [ "$LLM_PROVIDER" = "gemini" ]; then
-  echo -e "${RED}Error: GOOGLE_API_KEY environment variable is required${NC}"
-  echo ""
-  echo "Get an API key from: https://aistudio.google.com/app/apikey"
-  echo "Then run: export GOOGLE_API_KEY=your-api-key"
-  exit 1
-fi
-
-# Check for OpenAI API key if using OpenAI provider
-if [ -z "$OPENAI_API_KEY" ] && [ "$LLM_PROVIDER" = "openai" ]; then
-  echo -e "${RED}Error: OPENAI_API_KEY environment variable is required${NC}"
-  echo ""
-  echo "Get an API key from: https://platform.openai.com/account/api-keys"
-  echo "Then run: export OPENAI_API_KEY=your-api-key"
-  exit 1
-fi
-
-# Check for Anthropic API key if using Anthropic provider
-if [ -z "$ANTHROPIC_API_KEY" ] && [ "$LLM_PROVIDER" = "claude" ]; then
-  echo -e "${RED}Error: ANTHROPIC_API_KEY environment variable is required${NC}"
-  echo ""
-  echo "Get an API key from: https://claude.ai/account/api-keys"
-  echo "Then run: export ANTHROPIC_API_KEY=your-api-key"
-  exit 1
-fi
-
-# Detect LAN IP (Linux: hostname -I, macOS: ipconfig getifaddr en0)
-LAN_IP=""
-if command -v hostname &>/dev/null; then
-  LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
-fi
-if [ -z "$LAN_IP" ] && command -v ipconfig &>/dev/null; then
-  LAN_IP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
-fi
-if [ -z "$LAN_IP" ]; then
-  LAN_IP="<your-ip>"
-fi
-
 cd "$ROOT_DIR"
-
-# Install/update dependencies (always run so workspace links are up to date)
-echo -e "${BLUE}Installing dependencies...${NC}"
+echo -e "${BLUE}Installing dependencies and building the packages...${NC}"
 npm install
-
-# Always rebuild packages to pick up source changes
-echo -e "${BLUE}Building Freesail SDK...${NC}"
 npm run build
 
-echo ""
-echo -e "${GREEN}Starting Freesail stack...${NC}"
-echo ""
-
-# Port configuration (used for status output only — all gateway settings are in freesail-gateway.config.json)
-GATEWAY_HTTP_PORT="${GATEWAY_PORT:-3001}"
-GATEWAY_MCP_PORT="${MCP_PORT:-3000}"
-
-# 1. Start Gateway (standalone process)
-# All configuration is read from freesail-gateway.config.json in this directory.
-echo -e "${BLUE}[Gateway]${NC} Starting on HTTP port ${GATEWAY_HTTP_PORT}, MCP port ${GATEWAY_MCP_PORT}"
+echo -e "${BLUE}[Gateway]${NC} Starting on HTTP port ${GATEWAY_PORT}, MCP port ${MCP_PORT}"
 cd "$SCRIPT_DIR"
 npx freesail run gateway &
 GATEWAY_PID=$!
-cd "$ROOT_DIR"
+for _ in $(seq 1 120); do
+  (exec 3<>"/dev/tcp/127.0.0.1/${MCP_PORT}") 2>/dev/null && break
+  if ! kill -0 "$GATEWAY_PID" 2>/dev/null; then echo -e "${RED}[Gateway]${NC} Stopped while starting; see its log above"; exit 1; fi
+  sleep 1
+done
 
-# Wait for gateway to be ready
-echo -e "${BLUE}[Gateway]${NC} Waiting for gateway to start..."
-sleep 3
-
-# 2. Start Agent (connects to gateway via MCP SSE)
 echo -e "${BLUE}[Agent]${NC} Starting"
-cd "$ROOT_DIR/example/agent"
+cd "$SCRIPT_DIR/agent"
 npm run dev &
 AGENT_PID=$!
-cd "$ROOT_DIR"
 
-# Wait for agent to connect
-sleep 3
-
-# 3. Start UI
-echo -e "${BLUE}[UI]${NC} Starting on http://localhost:${UI_PORT:-5173}"
-cd "$ROOT_DIR/example/react-app"
-rm -rf node_modules/.vite  # Clear Vite cache to pick up fresh workspace sources
+echo -e "${BLUE}[UI]${NC} Starting ${UI_APP} on port ${UI_PORT}"
+cd "$SCRIPT_DIR/$UI_APP"
+rm -rf node_modules/.vite
 npm run dev &
 UI_PID=$!
 cd "$ROOT_DIR"
 
-# Wait for UI to start
 sleep 2
-
 echo ""
-echo -e "${GREEN}All services running:${NC}"
-echo -e "  Gateway  (localhost):  http://localhost:${GATEWAY_HTTP_PORT}"
-echo -e "  Gateway  (network):    http://${LAN_IP}:${GATEWAY_HTTP_PORT}"
-echo -e "  MCP                    http://127.0.0.1:${GATEWAY_MCP_PORT}  (agent only, localhost)"
-echo -e "  UI       (localhost):  http://localhost:${UI_PORT:-5173}"
-echo -e "  UI       (network):    http://${LAN_IP}:${UI_PORT:-5173}"
-echo ""
-echo -e "${YELLOW}Press Ctrl+C to stop all services${NC}"
-echo ""
-
-# Wait for any process to exit
+echo -e "${GREEN}Running:${NC} open http://localhost:${UI_PORT}"
+echo -e "${YELLOW}Press Ctrl+C to stop${NC}"
 wait

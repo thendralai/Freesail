@@ -242,7 +242,7 @@
         },
         {
           "type": "object",
-          "description": "A styled container with border and optional shadow. Two variants: 'raised' (default, elevated look with shadow and rounded corners) and 'flat' (no shadow, square corners, background matches the main surface). To make cards stretch to fill their parent's width, either set width to '100%' on the Card, or set align to 'stretch' on the parent Column. Key properties: child (required), variant ('raised'|'flat'), borderWeight (border thickness in px, default 1, 0 removes border), padding, width, height, align ('start'|'center'|'end'|'stretch', aligns children horizontally), justify ('start'|'center'|'end'|'between'|'around', distributes children vertically), zoomable. User-Writable: false.",
+          "description": "A styled container with border and optional shadow. Two variants: 'raised' (default, elevated look with shadow and rounded corners) and 'flat' (no shadow, square corners, background matches the main surface). To make cards stretch to fill their parent's width, either set width to '100%' on the Card, or set align to 'stretch' on the parent Column. Key properties: child (required), variant ('raised'|'flat'), borderWeight (border thickness in px, default 1, 0 removes border), padding, width, height, align ('start'|'center'|'end'|'stretch', aligns children horizontally), justify ('start'|'center'|'end'|'between'|'around', distributes children vertically), zoomable, moveScope, action. In a Slot (or with moveScope) the user can move it: drag it with a mouse, press and hold then drag on touch, or pick it up with Space and move it with the arrow keys; it goes into a Slot that takes it, and its data goes with it. User-Writable: false.",
           "properties": {
             "component": {
               "const": "Card"
@@ -281,6 +281,16 @@
             "child": {
               "$ref": "../common/common_types.json#/$defs/ComponentId",
               "description": "The ID of the single child component to be rendered inside the card. To display multiple elements, you MUST wrap them in a layout component (like Column or Row) and pass that container's ID here. Do NOT pass multiple IDs or a non-existent ID. Do NOT define the child component inline."
+            },
+            "moveScope": {
+              "type": "string",
+              "enum": ["local", "global"],
+              "default": "local",
+              "description": "Where the user can move it: 'local' (into Slots on this surface) or 'global' (also into your other surfaces' Slots that accept from anywhere)."
+            },
+            "action": {
+              "$ref": "../common/common_types.json#/$defs/Action",
+              "description": "Sent once each time the user moves the card from one Slot into another (or to another place in its own), with 'move' added to the context: { from: { surfaceId, parent }, to: { surfaceId, parent, index } } (parent: the Slot's component id; index: its position there)."
             },
             "theme": {
               "$ref": "../common/common_types.json#/$defs/Theme",
@@ -877,6 +887,64 @@
                 "end",
                 "stretch"
               ]
+            }
+          },
+          "required": [
+            "component",
+            "children"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "Slot": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../common/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "type": "object",
+          "description": "A place things are put in: it holds Cards, and the user moves Cards into it, out of it and between Slots (drag with a mouse; press and hold, then drag, on touch; Space and the arrow keys from the keyboard). Cards are only ever moved into Slots. While the user carries a Card it would take, it shows its outline and where the Card would go. 'holds' narrows which Cards it takes, 'capacity' how many. Transparent (the default), it draws nothing but its outline while a Card it would take is carried; a colour tints its area. Its children are what it holds, in order (fixed ids, or a template over a data list); a Card the user puts in joins it, and its data goes with it. acceptScope 'global' also takes Cards from your other surfaces. Key properties: children (required), direction, holds, capacity, label, color, acceptScope. User-Writable: false.",
+          "properties": {
+            "component": {
+              "const": "Slot"
+            },
+            "children": {
+              "$ref": "../common/common_types.json#/$defs/ChildList",
+              "description": "What it holds: its Cards, in order (fixed ids, or a template over a data list). Cards the user moves in join it."
+            },
+            "direction": {
+              "type": "string",
+              "enum": ["vertical", "horizontal"],
+              "default": "vertical",
+              "description": "The direction in which what it holds is laid out."
+            },
+            "holds": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Which particular Cards it takes, as patterns; a Card is taken if it matches any. '*': any Card (the default). A component id ('task_milk') or a family of them ('task_*'). A data list's items ('/tasks/*': every item made from that list)."
+            },
+            "capacity": {
+              "type": "number",
+              "minimum": 1,
+              "description": "How many it holds. Default: no limit."
+            },
+            "label": {
+              "$ref": "../common/common_types.json#/$defs/DynamicString",
+              "description": "Optional words naming it (e.g. 'Later', 'Done'). Leave it out when what it holds, or what it is on, says what it is for."
+            },
+            "color": {
+              "type": "string",
+              "enum": ["transparent", "amber", "blue", "green", "red", "purple", "teal", "grey", "white"],
+              "default": "transparent",
+              "description": "'transparent' (the default) draws nothing but its outline while a Card it would take is carried. A colour tints its area."
+            },
+            "acceptScope": {
+              "type": "string",
+              "enum": ["local", "global"],
+              "default": "local",
+              "description": "From where Cards can be moved into it: 'local' (from this surface only) or 'global' (also from your other surfaces, when the Card moved allows it too)."
             }
           },
           "required": [

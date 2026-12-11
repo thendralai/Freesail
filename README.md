@@ -63,6 +63,7 @@ A2UI is the JSON protocol for bi-directional communication between the gateway a
 | `deleteSurface` | Remove a surface and its components |
 | `getDataModel` | Request the current data model from the frontend |
 | `getComponentTree` | Request the current component tree from the frontend |
+| `invokeFunction` | Ask the frontend to run a catalog function the agent may call (`allowedCallers: rendererOrAgent`) |
 
 **Frontend → Gateway (HTTP POST)**
 
@@ -83,6 +84,7 @@ The Gateway exposes the following MCP tools to the agent:
 | `delete_surface` | Delete a surface |
 | `get_data_model` | Retrieve the current data model from the frontend |
 | `get_component_tree` | Retrieve the current component tree from the frontend |
+| `invoke_catalog_function` | Run a catalog function whose `allowedCallers` is `rendererOrAgent`, such as moving a component between slots |
 | `get_pending_actions` | Drain pending user actions for a session |
 | `get_all_pending_actions` | Drain pending actions across all claimed sessions |
 | `list_sessions` | List active sessions owned by the agent |

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thendral AI Ltd.
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -48,7 +50,6 @@ export default defineConfig({
     alias: [
       // Use array form — these take priority over package.json `exports`
       { find: 'freesail', replacement: path.resolve(__dirname, '../../packages/freesail/src') },
-      { find: '@freesail-community/weather-catalog', replacement: path.resolve(__dirname, '../../packages/@freesail-community/weather-catalog/src') },
       { find: '@freesail/standard-catalog/utils', replacement: path.resolve(__dirname, '../../packages/@freesail/standard-catalog/src/components/utils.ts') },
       { find: '@freesail/standard-catalog', replacement: path.resolve(__dirname, '../../packages/@freesail/standard-catalog/src') },
       { find: '@freesail/chat-catalog', replacement: path.resolve(__dirname, '../../packages/@freesail/chat-catalog/src') },
