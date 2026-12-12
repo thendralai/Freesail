@@ -42,7 +42,7 @@
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/node": "^20.10.0",
-    "glob": "^13.0.3",
+    "glob": "^15.0.3",
     "prettier": "^3.1.0",
     "typescript": "^7.0.2",
     "vitest": "^4.0.18"
@@ -52,6 +52,7 @@
     "vite": "^8.0.7"
   },
   "overrides": {
-    "three": "npm:super-three@0.181.0"
+    "three": "npm:super-three@0.181.0",
+    "esbuild": "^0.28.2"
   }
 }

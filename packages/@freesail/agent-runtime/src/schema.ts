@@ -43,7 +43,7 @@ function propertyToZod(prop: Record<string, unknown>): z.ZodTypeAny {
       if (properties) {
         return jsonSchemaToZod(prop);
       }
-      return z.record(z.unknown());
+      return z.record(z.string(), z.unknown());
     }
     default:
       return z.unknown();

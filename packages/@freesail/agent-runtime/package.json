@@ -40,13 +40,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "zod": "^3.22.0",
+    "zod": "^4.6.7",
     "@freesail/logger": "^0.9.6"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "typescript": "^7.0.2",
-    "vitest": "^4.0.18",
-    "zod-to-json-schema": "^3.25.2"
+    "vitest": "^4.0.18"
   }
 }

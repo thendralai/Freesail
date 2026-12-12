@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Thendral AI Ltd.
 import { describe, it, expect } from 'vitest';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { z } from 'zod';
 import { jsonSchemaToZod } from './schema.js';
 
 /** The create_surface input schema as the gateway publishes it (zod .nullish() and z.union). */
@@ -37,7 +37,7 @@ describe('jsonSchemaToZod unions', () => {
   const schema = jsonSchemaToZod(createSurface);
 
   it('keeps the structure of an optional, nullable object so models can see it', () => {
-    const json = JSON.stringify(zodToJsonSchema(schema));
+    const json = JSON.stringify(z.toJSONSchema(schema, { unrepresentable: 'any' }));
     expect(json).toContain('"anchor"');
     expect(json).toContain('"primary"');
     expect(json).toContain('"beside"');

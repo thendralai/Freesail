@@ -1273,7 +1273,7 @@ const catalogPropertySchema: z.ZodType<CatalogProperty> = z.lazy(() =>
 
 const catalogComponentSchema = z.object({
   description: z.string().optional(),
-  properties: z.record(catalogPropertySchema).optional(),
+  properties: z.record(z.string(), catalogPropertySchema).optional(),
   children: z.boolean().optional(),
   allOf: z.array(z.unknown()).optional(),
   unevaluatedProperties: z.boolean().optional(),
@@ -1284,7 +1284,7 @@ const catalogFunctionSchema = z.object({
   description: z.string().optional(),
   properties: z.object({
     call: z.object({ const: z.string() }).optional(),
-    args: z.record(z.unknown()).optional(),
+    args: z.record(z.string(), z.unknown()).optional(),
     returnType: z.object({ const: z.string() }).optional(),
   }).passthrough().optional(),
   required: z.array(z.string()).optional(),
@@ -1298,9 +1298,9 @@ export const catalogSchema = z.object({
   name: z.string().optional(),
   version: z.string().optional(),
   description: z.string().optional(),
-  $defs: z.record(z.unknown()).optional(),
-  components: z.record(catalogComponentSchema),
-  functions: z.record(catalogFunctionSchema).optional(),
+  $defs: z.record(z.string(), z.unknown()).optional(),
+  components: z.record(z.string(), catalogComponentSchema),
+  functions: z.record(z.string(), catalogFunctionSchema).optional(),
   freesailSdkVersion: z.string().optional(),
 }).passthrough();
 
