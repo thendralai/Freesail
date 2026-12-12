@@ -31,7 +31,22 @@ export { SessionManager, createSessionManager } from './session.js';
 // MCP Server
 export type { MCPServerOptions } from './mcp.js';
 export { composeSystemPrompt, loadSystemPrompt, type SystemPromptOptions, type SystemPromptParts } from './system-prompt.js';
-export { createMCPServer, runMCPServer } from './mcp.js';
+export { createMCPServer, runMCPServer, timersFor } from './mcp.js';
+
+// Timers: the agent's own, queued as __timer when they come
+export {
+  TimerScheduler,
+  memoryTimerStore,
+  localTime,
+  describeTime,
+  TIMER_LIMITS,
+  type Timer,
+  type TimerStatus,
+  type TimerOwner,
+  type TimerStore,
+  type TimerView,
+  type SetTimerResult,
+} from './timers.js';
 
 // Express Server
 export type { ExpressServerOptions } from './express.js';

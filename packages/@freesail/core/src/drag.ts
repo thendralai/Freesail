@@ -331,7 +331,7 @@ export class DragController {
   private step(by: 1 | -1): void {
     const phase = this.phase;
     if (phase.kind !== 'carrying') return;
-    if (!phase.el.isConnected) return this.cancel(true);
+    if (!this.refresh(phase)) return this.cancel(true);
     const positions: Array<{ target: Target; index: number }> = [];
     for (const target of phase.targets) {
       const n = this.itemsIn(target, phase.ref).length;
@@ -409,11 +409,11 @@ export class DragController {
   private follow(x: number, y: number): void {
     const phase = this.phase;
     if (phase.kind !== 'carrying') return;
-    if (!phase.el.isConnected) return this.cancel(true);
+    if (!this.refresh(phase)) return this.cancel(true);
     if (phase.ghost) phase.ghost.style.transform = `translate(${x - phase.start.x}px, ${y - phase.start.y}px)`;
     const under = this.doc.elementFromPoint?.(x, y);
     const container = under?.closest(`[${DRAG_ATTRS.container}]`);
-    const target = container ? phase.targets.find((t) => t.el === container && t.el.isConnected) : undefined;
+    const target = container ? phase.targets.find((t) => t.el === container) : undefined;
     if (target) this.over(target, this.indexAt(target, x, y, phase.ref));
     else this.over(null, 0);
     this.scrollNear(y);
@@ -478,10 +478,37 @@ export class DragController {
     else if (y > view.innerHeight - SCROLL_EDGE) view.scrollBy(0, SCROLL_STEP);
   }
 
+  /**
+   * After the page was drawn again (the agent changed a surface, or a
+   * renderer replaced its elements): the carried thing and the places that
+   * take it, found again by their marks. False when the thing is gone (the
+   * agent removed it): the carry then ends quietly.
+   */
+  private refresh(phase: Extract<Phase, { kind: 'carrying' }>): boolean {
+    const find = (ref: InstanceRef, mark: string) =>
+      this.doc.querySelector(`[${DRAG_ATTRS.surface}="${attr(ref.surfaceId)}"][${DRAG_ATTRS.key}="${attr(ref.key)}"][${mark}]`);
+    for (const target of phase.targets) {
+      if (target.el.isConnected) continue;
+      const el = find(target.ref, DRAG_ATTRS.container);
+      if (!el) continue;
+      target.el = el;
+      target.box = this.boxOf(el);
+      target.box.classList.add('fs-drop-ok');
+      if (phase.over === target) target.box.classList.add('fs-drop-over');
+    }
+    if (phase.el.isConnected) return true;
+    const el = find(phase.ref, DRAG_ATTRS.movable);
+    if (!el) return false;
+    phase.el = el;
+    phase.box = this.boxOf(el);
+    phase.box.classList.add('fs-drag-source');
+    return true;
+  }
+
   private drop(): void {
     const phase = this.phase;
     if (phase.kind !== 'carrying') return;
-    if (!phase.el.isConnected) return this.cancel(true);
+    if (!this.refresh(phase)) return this.cancel(true);
     const { over, index, ref } = phase;
     if (!over) return this.cancel();
     const n = this.itemsIn(over, ref).length;

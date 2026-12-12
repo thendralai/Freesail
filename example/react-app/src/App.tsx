@@ -12,6 +12,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ReactUI, Core } from 'freesail';
 import { StandardCatalog } from '@freesail/standard-catalog';
 import { ChatCatalog } from '@freesail/chat-catalog';
+import { showMoveDemo } from './demo.js';
 
 const CHAT_CATALOG_ID = ChatCatalog.namespace;
 
@@ -187,6 +188,7 @@ function App() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
                   <h1 style={{ margin: 0, fontSize: '24px' }}>Freesail</h1>
                   <ConnectionIndicator />
+                  <DemoButton />
                 </div>
                 
                 {/* Theme Switcher Controls */}
@@ -302,6 +304,16 @@ function ChatBootstrapper({ nonce = 0 }: { nonce?: number }) {
   }, [surfaceManager, nonce]);
 
   return null;
+}
+
+/** Two windows of tasks to move between days and windows (see demo.ts). */
+function DemoButton() {
+  const { surfaceManager } = ReactUI.useFreesailContext();
+  return (
+    <button type="button" className="freesail-text-button" onClick={() => showMoveDemo(surfaceManager, StandardCatalog.namespace)}>
+      Drag-and-drop demo
+    </button>
+  );
 }
 
 /**

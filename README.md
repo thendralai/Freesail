@@ -21,6 +21,7 @@ The agent never writes HTML, JSX or 3D scenes. It composes *surfaces* from a cat
 | `@freesail/agent-runtime` | Building agents: claiming sessions, one agent per session, the gateway's tools, and helpers for turns, events and the chat |
 | `freesail` | The command line (`freesail run gateway`, `freesail new catalog`, …); re-exports core and the React and Lit renderers |
 | `@freesail/voice` | Voice for a conversation: typed and spoken turns, with pluggable speech input and output (the browser's own by default) |
+| `@freesail/settings` | One settings menu for the browser (permissions, what the agent may sense, preferences, the account, the app's own items) and one gate for what an app requires before a session starts |
 | `@freesail/logger` | Structured logging |
 
 **Renderers**

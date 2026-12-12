@@ -14,8 +14,9 @@ import { fileURLToPath } from 'url';
 import { join } from 'path';
 import { createSessionManager } from './session.js';
 import type { GatewayIdentity, ThreadGrants } from './identity.js';
+import type { TimerStore } from './timers.js';
 import { createExpressServer, startExpressServer } from './express.js';
-import { runMCPServer, runMCPServerHTTP } from './mcp.js';
+import { runMCPServer, runMCPServerHTTP, timersFor } from './mcp.js';
 import { logSplitFiles } from './log-split.js';
 import { configure, getConsoleSink, getFileSink, getTextFormatter, type LogLevel, type LogRecord, logger } from '@freesail/logger';
 
@@ -247,6 +248,8 @@ export interface GatewayHooks {
   identity?: GatewayIdentity | null;
   /** Signs the grant the agent gets for a session's thread. Default: none. */
   threadGrants?: ThreadGrants | null;
+  /** Where the agent's timers are kept (timers.ts). Default: in the gateway's memory. */
+  timers?: TimerStore | null;
 }
 
 /**
@@ -336,6 +339,9 @@ async function main(hooks: GatewayHooks = {}): Promise<void> {
     threadGrants: hooks.threadGrants ?? null,
   });
 
+  // The agent's timers: one scheduler for every agent connection.
+  const timers = timersFor(sessionManager, hooks.timers ?? undefined);
+
   // Start MCP server first to ensure action listeners are registered
   // before any clients connect to Express
   if (config.mcpMode === 'stdio') {
@@ -368,12 +374,14 @@ async function main(hooks: GatewayHooks = {}): Promise<void> {
   // Handle graceful shutdown
   process.on('SIGINT', () => {
     logger.info('\n[Freesail] Shutting down...');
+    timers.dispose();
     sessionManager.dispose();
     process.exit(0);
   });
 
   process.on('SIGTERM', () => {
     logger.info('\n[Freesail] Shutting down...');
+    timers.dispose();
     sessionManager.dispose();
     process.exit(0);
   });

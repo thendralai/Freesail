@@ -215,6 +215,20 @@ describe('DragController: mouse', () => {
     expect(clicks).toEqual(['click']);
   });
 
+  it('lands where it is let go when the agent changes the target mid-drag (the page is drawn again)', () => {
+    pointer('pointerdown', cardBox('Milk'), 20, 40);
+    pointer('pointermove', document, 30, 50);
+    expect(controller.carrying).toBe(true);
+    // The agent adds a task to Tuesday while Milk is carried.
+    manager.updateDataModel('week' as SurfaceId, '/tue', [{ title: 'Eggs' }]);
+    const tue = boxes.find((b) => b.el === slotBox('tue'))!.rect;
+    pointer('pointermove', document, 50, tue.top + tue.height - 2);
+    pointer('pointerup', document, 50, tue.top + tue.height - 2);
+    expect(data('/mon')).toEqual([{ title: 'Bread' }]);
+    expect(data('/tue')).toEqual([{ title: 'Eggs' }, { title: 'Milk' }]);
+    expect(sent.map((s) => s.move.to)).toEqual([{ surfaceId: 'week', parent: 'tue', index: 1 }]);
+  });
+
   it('ends quietly when what is carried vanishes (the agent removed it)', () => {
     pointer('pointerdown', cardBox('Milk'), 20, 40);
     pointer('pointermove', document, 30, 50);

@@ -35,8 +35,12 @@ export function isMoveScope(value: unknown): value is MoveScope {
   return value === 'local' || value === 'global';
 }
 
-/** Why a move was refused (it bounces back, and nothing is sent). */
-export type MoveRefusal = 'not-accepted' | 'scope' | 'catalog' | 'kind' | 'full' | 'id-clash';
+/**
+ * Why a move was refused (it bounces back, and nothing is sent). `hidden`:
+ * one of the surfaces is minimized (put away): it isn't drawn, so nothing on
+ * it can be moved until it is shown again.
+ */
+export type MoveRefusal = 'not-accepted' | 'scope' | 'catalog' | 'kind' | 'full' | 'id-clash' | 'hidden';
 
 /** The thing being moved. */
 export interface MovingThing {
@@ -278,6 +282,8 @@ export function moveComponent(
   const thing = instances.instance(from.surfaceId, from.key);
   const container = instances.instance(to.surfaceId, to.key);
   const parent = thing?.parentKey ? instances.instance(from.surfaceId, thing.parentKey) : undefined;
+  // A minimized surface isn't drawn: what it last drew may no longer be what it holds.
+  if (source?.hiddenAt !== undefined || target?.hiddenAt !== undefined) return 'hidden';
   if (!source || !target || !thing || !container || !parent || !thing.movable) return 'not-accepted';
   const thingDef = source.components.get(thing.componentId) as Record<string, unknown> | undefined;
   const parentDef = source.components.get(parent.componentId) as Record<string, unknown> | undefined;

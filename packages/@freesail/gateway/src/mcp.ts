@@ -30,6 +30,7 @@ import { SURFACE_ORIENTATIONS, validateSpatialBlock, type SpatialBlock } from '@
 import { generateCatalogIndex, generateComponentDetails, generateFunctionDetails, agentMayCall, validateComponent, validateFunctionCall } from './converter.js';
 import type { Catalog, CatalogComponent, CatalogProperty } from './converter.js';
 import type { SessionManager } from './session.js';
+import { TIMER_LIMITS, TimerScheduler, type TimerStore } from './timers.js';
 import { validateAgentSurfaceAccess, validateComponentIds, validateDataModelPath } from './surface-access.js';
 
 function collectEnumProps(component: CatalogComponent): Map<string, string[]> {
@@ -109,6 +110,24 @@ export interface MCPServerOptions {
   sessionManager: SessionManager;
   /** The app's own system prompt base, or parts added or replaced by kind of client (see system-prompt.ts). */
   systemPrompt?: SystemPromptOptions;
+  /**
+   * The agent's timers (timers.ts). Default: one scheduler per session
+   * manager, keeping timers in memory; null for no timer tools.
+   */
+  timers?: TimerScheduler | null;
+}
+
+/** One scheduler per session manager, however many MCP servers (one per agent connection) share it. */
+const schedulers = new WeakMap<SessionManager, TimerScheduler>();
+
+/** The session manager's timer scheduler: made the first time, with `store` (default: in memory). */
+export function timersFor(sessionManager: SessionManager, store?: TimerStore): TimerScheduler {
+  let scheduler = schedulers.get(sessionManager);
+  if (!scheduler) {
+    scheduler = new TimerScheduler(sessionManager, store, { onError: (error) => logger.warn('[Timers] The timer store failed:', error) });
+    schedulers.set(sessionManager, scheduler);
+  }
+  return scheduler;
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1215,6 +1234,70 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
       };
     }
   );
+
+  // ========================================================================
+  // Timers (timers.ts)
+  // ========================================================================
+
+  const timers = options.timers === undefined ? timersFor(sessionManager) : options.timers;
+  if (timers) {
+    server.registerTool(
+      'set_timer',
+      {
+        description:
+          'Set a timer for this session\'s conversation. When it comes, you get a __timer action with your note, ' +
+          'as if the user had pressed something, and you act on it then. Give either at (a local date and time in the user\'s ' +
+          'time zone, e.g. 2026-11-17T09:00) or inMinutes. Timers last between sessions of the same conversation; one that ' +
+          'comes while the user is away is missed and not sent later. ' +
+          `At most ${TIMER_LIMITS.pending} pending, from 10 seconds to 60 days ahead. Returns the timer's id and when it goes off.`,
+        inputSchema: {
+          sessionId: z.string().describe('The client session ID'),
+          note: z.string().describe(`What to do when it comes, written for yourself (at most ${TIMER_LIMITS.note} characters)`),
+          at: z.string().optional().describe('A local date and time in the user\'s time zone, e.g. 2026-11-17T09:00'),
+          inMinutes: z.number().optional().describe('Minutes from now, instead of at'),
+        },
+      },
+      async ({ sessionId, note, at, inMinutes }) => {
+        const result = await timers.set(sessionId, { note, ...(at !== undefined ? { at } : {}), ...(inMinutes !== undefined ? { inMinutes } : {}) });
+        return result.ok
+          ? { content: [{ type: 'text', text: JSON.stringify(result.timer) }] }
+          : { content: [{ type: 'text', text: result.error }], isError: true };
+      }
+    );
+
+    server.registerTool(
+      'list_timers',
+      {
+        description: 'The pending timers of this session\'s conversation, soonest first: id, note and when each goes off.',
+        inputSchema: {
+          sessionId: z.string().describe('The client session ID'),
+        },
+      },
+      async ({ sessionId }) => {
+        const list = await timers.list(sessionId);
+        return list
+          ? { content: [{ type: 'text', text: JSON.stringify({ timers: list }) }] }
+          : { content: [{ type: 'text', text: `Session ${sessionId} not found, or timers are not available just now.` }], isError: true };
+      }
+    );
+
+    server.registerTool(
+      'cancel_timer',
+      {
+        description: 'Cancel a pending timer of this session\'s conversation, by its id.',
+        inputSchema: {
+          sessionId: z.string().describe('The client session ID'),
+          timerId: z.string().describe('The timer\'s id, from set_timer or list_timers'),
+        },
+      },
+      async ({ sessionId, timerId }) => {
+        const cancelled = await timers.cancel(sessionId, timerId);
+        return cancelled
+          ? { content: [{ type: 'text', text: 'Cancelled.' }] }
+          : { content: [{ type: 'text', text: `No pending timer ${timerId} in this conversation.` }], isError: true };
+      }
+    );
+  }
 
   // ========================================================================
   // Agent Binding Tools

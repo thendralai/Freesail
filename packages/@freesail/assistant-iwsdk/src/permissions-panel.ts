@@ -24,22 +24,11 @@ import {
   type XRPreferencesControl,
 } from '@freesail/xr';
 import { registerPressable, unregisterPressable, type SpatialMountContext } from '@freesail/iwsdk';
+import { PREFERENCE_LABELS, SENSE_LABELS } from '@freesail/settings';
 import { LIGHT_BOARD, type BoardTheme } from './conversation-board.js';
 
-/** How each sense is described to the user. Plain words, plain ASCII. */
-export const SENSE_LABELS: Record<SpatialSense, { title: string; detail: string }> = {
-  room: { title: 'Room layout', detail: 'Tables, walls and furniture' },
-  position: { title: 'Where you are', detail: 'Seated or standing, which way you face' },
-  gaze: { title: 'What you look at', detail: 'Now and over the last two minutes' },
-  view: { title: 'Camera photos', detail: 'What your headset cameras see' },
-};
-
-/** How each preference is described to the user. */
-export const PREFERENCE_LABELS: Record<keyof XRPreferences, { title: string; detail: string }> = {
-  moveOnRoomScan: { title: 'Follow room scans', detail: 'Move things to a table or wall once found' },
-  steadySolids: { title: 'Keep 3D things one size', detail: 'Bring them nearer to see them bigger' },
-  grabAtFingertips: { title: 'Grab at the fingertips', detail: 'Off: grab round the palm, as standard' },
-};
+/** The words for senses and preferences: one set, shared with the menu on the 2D page (@freesail/settings). */
+export { SENSE_LABELS, PREFERENCE_LABELS };
 
 export interface SpatialPermissionsPanelOptions {
   /** Who is sensing, for the heading. Default 'The assistant'. */

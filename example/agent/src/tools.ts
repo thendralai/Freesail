@@ -3,20 +3,20 @@
 /**
  * @fileoverview The gateway's tools as LangChain tools
  *
- * Each tool the gateway offers (create_surface, update_components and the
- * rest) becomes a LangChain tool bound to one session: calling it calls the
- * gateway through that session's own MCP client.
+ * The runtime gives the gateway's tools (create_surface, update_components
+ * and the rest) in its neutral form, each bound to one session
+ * (`gatewayTools`); here each becomes a LangChain tool, its JSON Schema as zod.
  */
 
 import { tool, type DynamicStructuredTool } from '@langchain/core/tools';
-import { jsonSchemaToZod, type FreesailSessionClient, type ToolDefinition } from '@freesail/agent-runtime';
+import { gatewayTools, jsonSchemaToZod, type FreesailSessionClient, type ToolDefinition } from '@freesail/agent-runtime';
 
 export function sessionTools(definitions: ToolDefinition[], session: FreesailSessionClient): DynamicStructuredTool[] {
-  return definitions.map((definition) =>
-    tool(async (args: Record<string, unknown>) => session.callTool(definition.name, args), {
-      name: definition.name,
-      description: definition.description || `Freesail tool: ${definition.name}`,
-      schema: jsonSchemaToZod(definition.inputSchema as Record<string, unknown>),
+  return gatewayTools(definitions, session).map((t) =>
+    tool(async (args: Record<string, unknown>) => t.call(args), {
+      name: t.name,
+      description: t.description,
+      schema: jsonSchemaToZod(t.inputSchema),
     }) as unknown as DynamicStructuredTool,
   );
 }

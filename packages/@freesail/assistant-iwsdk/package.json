@@ -41,9 +41,10 @@
     "@pmndrs/uikit-lucide": "^1.0.77"
   },
   "dependencies": {
-    "@freesail/iwsdk": "^0.9.6",
-    "@freesail/voice": "^0.9.6",
     "@freesail/core": "^0.9.6",
+    "@freesail/iwsdk": "^0.9.6",
+    "@freesail/settings": "^0.9.6",
+    "@freesail/voice": "^0.9.6",
     "@freesail/xr": "^0.9.6"
   },
   "devDependencies": {

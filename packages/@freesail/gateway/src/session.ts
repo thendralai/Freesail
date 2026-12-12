@@ -141,6 +141,8 @@ export interface AgentBinding {
 export interface SessionManagerEvents {
   sessionCreated: (session: ClientSession) => void;
   sessionRemoved: (sessionId: string) => void;
+  /** The session continues a thread (named on connecting, or again on reconnecting). Its identity is set first. */
+  sessionThread: (session: ClientSession) => void;
 }
 
 /**
@@ -992,7 +994,9 @@ export class SessionManager {
   /** The thread the session continues, as the client named it on connecting (or null). */
   setThread(sessionId: string, thread: SessionThread | null): void {
     const session = this.sessions.get(sessionId);
-    if (session) session.thread = thread;
+    if (!session) return;
+    session.thread = thread;
+    if (thread) this.emitSessionEvent('sessionThread', session);
   }
 
   /** Who the session belongs to (from its verified session cookie), or null without identity. */

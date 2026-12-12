@@ -40,6 +40,16 @@ describe('SessionEvents: what the user says and types', () => {
   });
 });
 
+describe('SessionEvents: timers', () => {
+  it('starts a turn when a timer the agent set comes, with its note', () => {
+    const events = new SessionEvents();
+    expect(events.describe(action('__timer', { timerId: 't1', note: 'Say the tea is ready.', when: 'Friday 13 Nov, 12:20' }))).toEqual({
+      kind: 'turn',
+      text: '[Timer] A timer you set came (Friday 13 Nov, 12:20; id t1). Your note: "Say the tea is ready." Act on it now.',
+    });
+  });
+});
+
 describe('SessionEvents: the room', () => {
   it('reports the user coming in once a session, with the environment', () => {
     const events = new SessionEvents();

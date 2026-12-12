@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@freesail/chat-catalog": "^0.9.6",
+    "@freesail/core": "^0.9.6",
     "@freesail/react": "^0.9.6",
     "@freesail/standard-catalog": "^0.9.6",
     "freesail": "*",

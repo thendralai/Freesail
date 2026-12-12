@@ -5,7 +5,8 @@
  *
  * The protocol's own actions (a surface the user put away, deleted, brought
  * back from the recycle bin or moved by hand; the user stepping into the room
- * or out of it; surfaces restored from last time) and client errors, turned
+ * or out of it; surfaces restored from last time; a timer the agent set) and
+ * client errors, turned
  * into what the agent does with them: start a turn, keep a note for the next
  * one, or nothing. Every agent built on the runtime needs the same, and the
  * protocol owns these names, so the runtime keeps up with them (moved here
@@ -194,6 +195,12 @@ export class SessionEvents {
           ? `[UI] The user put the "${id}" surface away (hidden). ${HIDDEN_NOTE}`
           : `[UI] The user brought the "${id}" surface back out. It is showing again, as it is now.`,
       };
+    }
+
+    // A timer the agent set came (the gateway's set_timer): a turn, to act on its note now.
+    if (action.name === '__timer') {
+      const c = action.context as { note?: string; when?: string; timerId?: string };
+      return { kind: 'turn', text: `${prefix}[Timer] A timer you set came (${c.when ?? 'now'}; id ${c.timerId ?? 'unknown'}). Your note: "${c.note ?? ''}" Act on it now.` };
     }
 
     if (action.name === '__capabilities_set') {

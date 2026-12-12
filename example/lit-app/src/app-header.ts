@@ -11,7 +11,9 @@
 
 import { LitElement, html, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
-import { ConnectionStatusController } from '@freesail/lit';
+import { ConnectionStatusController, type FreesailProviderElement } from '@freesail/lit';
+import { StandardCatalog } from '@freesail/standard-catalog-lit';
+import { showMoveDemo } from './demo.js';
 
 type ThemeMode = 'light' | 'dark' | 'custom';
 type FontSize = 'normal' | 'large';
@@ -70,6 +72,12 @@ export class AppHeaderElement extends LitElement {
     this.dispatchEvent(new CustomEvent<ThemeMode>('theme-change', { detail: mode, bubbles: true, composed: true }));
   }
 
+  /** Two windows of tasks to move between days and windows (see demo.ts). */
+  private _showDemo(): void {
+    const provider = this.closest('freesail-provider') as FreesailProviderElement | null;
+    if (provider) showMoveDemo(provider.surfaceManager, StandardCatalog.namespace);
+  }
+
   private _setFontSize(size: FontSize): void {
     this.dispatchEvent(new CustomEvent<FontSize>('fontsize-change', { detail: size, bubbles: true, composed: true }));
   }
@@ -85,6 +93,7 @@ export class AppHeaderElement extends LitElement {
           <div aria-label=${isConnected ? 'Connected' : 'Disconnected'} style=${styleMap({ display: 'flex', alignItems: 'center', gap: '8px', color })}>
             ${isConnected ? wifiOnIcon : wifiOffIcon}
           </div>
+          <button type="button" class="freesail-text-button" @click=${() => this._showDemo()}>Drag-and-drop demo</button>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
           <div style="display:flex;gap:8px;background:var(--freesail-bg, #e2e8f0);padding:4px;border-radius:var(--freesail-radius-md);outline:1px solid var(--freesail-border, #a8d6eb)">

@@ -171,8 +171,14 @@ interface AgentRuntimeConfig {
   agentFactory: AgentFactory; // (sessionId: string, session: FreesailSessionClient) => FreesailAgent
   /** MCP client identity sent to the gateway (default: freesail-agent / 1.0.0) */
   clientInfo?: { name: string; version: string };
+  /** How often to check the gateway still answers, ms (default 5000; 0: never). Gone, the runtime reconnects and claims the sessions there now. */
+  gatewayCheckMs?: number;
+  /** Opens the thread a claimed session continues (`session.thread`), when the client continues one. None: no threads. Freesail Pro's `storeThreads` is one. */
+  threads?: ThreadProvider;
 }
 ```
+
+`runtime.health()` reports whether the gateway (and the thread provider's store) answers: `{ status: 'ok' | 'down', gateway, store? }`, for a monitor.
 
 ### `FreesailToolProvider`
 
@@ -250,77 +256,106 @@ const zodSchema = jsonSchemaToZod(toolDef.inputSchema);
 
 ---
 
-## Complete example
+## Helpers for a session's agent
 
-A minimal but production-shaped agent using the runtime:
+What every agent needs, so yours holds only its model loop:
+
+| Helper | What it does |
+|--------|--------------|
+| `SessionEvents` | Turns each notification into what it means for the agent: a `chat` the user typed, a `turn` to start (a button pressed, a card moved, a timer the agent set coming: `__timer`), a `note` for the next turn (something the user did that needs no reply), surfaces `restored` in a new session, a headset user who `entered`, `left` or `returned`, or `ignore`. Override an action's meaning by name. |
+| `TurnQueue` | One turn at a time: what arrives while the model works joins the turn at its next tool round (`takeInterrupts`), and something typed waits for its own turn. |
+| `NoteBuffer` | Notes kept for the next turn, told once. |
+| `ChatMirror` | The conversation in the client's `__chat` surface: the user's message, the reply streamed as it is written, then kept. |
+| `gatewayTools(definitions, session)` | The gateway's tools as `AgentTool`s: `{ name, description, inputSchema (JSON Schema), call(args) }`, one form for every framework (`jsonSchemaToZod` turns the schema into zod for LangChain). |
+| `session.getSystemPrompt()` | The gateway's prompt for this session's kind of client (a page or a headset); fetched again when the client's capabilities change. |
+
+## Skills
+
+`@freesail/agent-runtime/skills` (Node only: it reads the disk) loads skills: know-how and tools for particular tasks, each a folder with a `SKILL.md`:
+
+```markdown
+---
+name: weather
+description: Weather for any place; never make weather up.
+mcp: https://example.com/mcp                 # the MCP server its tools come from (Streamable HTTP)
+mcp-header: X-Api-Key: ${WEATHER_API_KEY}    # filled from the environment; the skill is off while unset
+tools: lookup_weather                        # which of the server's tools (all, left out)
+local-times: timeZone                        # results get local times for this IANA time zone field
+omit: moonEvents                             # fields left out of results
+---
+
+# Weather
+
+How and when to use it, in Markdown: the model reads this with read_skill.
+```
 
 ```typescript
+import { loadSkills } from "@freesail/agent-runtime/skills";
+
+const skills = await loadSkills("./skills", process.env, { /* extensions: tools of a skill's own, by skill name */ });
+// skills.prompt: add it to the system prompt. skills.tools: read_skill and every skill tool, as AgentTools.
+// skills.openSession({ session }): an extension's tools for one session, with surfacesRestored and dispose.
+```
+
+## Complete example
+
+A session's agent with the helpers, on LangChain (the open example agent in `example/agent` is this, in full):
+
+```typescript
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { tool } from "@langchain/core/tools";
+import { ChatAnthropic } from "@langchain/anthropic";
 import {
-  FreesailAgentRuntime,
-  FreesailAgent,
-  FreesailSessionClient,
-  FreesailToolProvider,
-  SessionNotification,
-  formatAction,
+  ChatMirror, FreesailAgentRuntime, NoteBuffer, SessionEvents, TurnQueue, gatewayTools, jsonSchemaToZod,
+  type FreesailAgent, type FreesailSessionClient, type SessionNotification,
 } from "@freesail/agent-runtime";
 
-// ─── Runtime ────────────────────────────────────────────────────────────────
+const model = new ChatAnthropic({ model: "claude-sonnet-5-5", maxTokens: 16000 });
 
-// runtime caches getSystemPrompt() and getToolDefinitions() internally after
-// the first call — shared across all sessions with no extra setup required.
-const runtime: FreesailAgentRuntime = new FreesailAgentRuntime({
-  gatewayUrl: "http://localhost:3000/mcp",
-  clientInfo: { name: "my-agent", version: "1.0.0" },
-  agentFactory: (sessionId, session) =>
-    new MySessionAgent(sessionId, session, runtime),
-});
+class Agent implements FreesailAgent {
+  private readonly events = new SessionEvents();
+  private readonly notes = new NoteBuffer();
+  private readonly chat: ChatMirror;
+  private readonly turns = new TurnQueue({ run: (turn) => this.turn(turn.message, turn.fromUser ? turn.display : undefined) });
+  private history: BaseMessage[] = [];
 
-await runtime.start();
-
-// ─── Per-session agent ───────────────────────────────────────────────────────
-
-class MySessionAgent implements FreesailAgent {
-  private sessionId: string;
-  private session: FreesailSessionClient;
-  private runtime: FreesailToolProvider;
-  private history: string[] = [];
-
-  constructor(
-    sessionId: string,
-    session: FreesailSessionClient,
-    runtime: FreesailToolProvider,
-  ) {
-    this.sessionId = sessionId;
-    this.session = session;
-    this.runtime = runtime;
-  }
-
-  async onSessionDisconnected(sessionId: string) {
-    this.history = []; // GC large allocations explicitly
+  constructor(private readonly sessionId: string, private readonly session: FreesailSessionClient) {
+    this.chat = new ChatMirror(session);
   }
 
   async onSessionNotification(notification: SessionNotification) {
-    if (notification.type === 'error') {
-      const { event } = notification;
-      const message =
-        `[System Error] Client error on surface "${event.surfaceId}": ` +
-        `${event.code} — ${event.message}`;
-      // ... enqueue message for your LLM
-      return;
+    const event = this.events.describe(notification);
+    if (event.kind === "chat") await this.turns.submit({ message: event.text, fromUser: true, display: event.display });
+    else if (event.kind === "turn") await this.turns.interrupt(event.text);
+    else if (event.kind === "note") this.notes.add(event.text);
+  }
+
+  private async turn(message: string, shown?: string) {
+    await this.chat.start(shown);
+    const tools = gatewayTools(await runtime.getToolDefinitions(), this.session).map((t) =>
+      tool(async (args: Record<string, unknown>) => t.call(args), { name: t.name, description: t.description, schema: jsonSchemaToZod(t.inputSchema) }));
+    const bound = model.bindTools(tools);
+    const system = new SystemMessage(await this.session.getSystemPrompt());
+    this.history.push(new HumanMessage(`Use sessionId "${this.sessionId}" with every tool.\n${this.notes.take()}${message}`));
+    for (;;) {
+      const reply = await bound.invoke([system, ...this.history]);
+      this.history.push(reply);
+      if (!reply.tool_calls?.length) return this.chat.finish(String(reply.content));
+      for (const call of reply.tool_calls) {
+        const found = tools.find((t) => t.name === call.name);
+        this.history.push(new ToolMessage({ content: found ? String(await found.invoke(call.args)) : `Unknown tool: ${call.name}`, tool_call_id: call.id ?? call.name }));
+      }
+      const meanwhile = this.turns.takeInterrupts();
+      if (meanwhile) this.history.push(new HumanMessage(meanwhile));
     }
-
-    const { event } = notification;
-    const systemPrompt = await this.runtime.getSystemPrompt();
-    const tools = await this.runtime.getToolDefinitions();
-    const userMessage = formatAction(this.sessionId, event, event.clientDataModel);
-
-    // Call your LLM with systemPrompt, tools, history, userMessage ...
-    // Use this.session.updateDataModel(...), this.session.createSurface(...), etc.
   }
 }
 
-// On shutdown:
-// await runtime.stop();
+const runtime: FreesailAgentRuntime = new FreesailAgentRuntime({
+  gatewayUrl: "http://localhost:3000/mcp",
+  agentFactory: (sessionId, session) => new Agent(sessionId, session),
+});
+await runtime.start();
 ```
 
 ---

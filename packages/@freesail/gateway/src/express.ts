@@ -197,9 +197,10 @@ export function createExpressServer(options: ExpressServerOptions): Express {
       logger.info(`[Express] Client connected: ${sessionId}`);
     }
 
-    // The thread this session continues, if the client named one (it keeps the id across sessions).
-    sessionManager.setThread(sessionId, thread);
+    // Who it belongs to, then the thread it continues, if the client named one (it keeps the id
+    // across sessions): the thread's timers are loaded as its owner.
     if (who) sessionManager.setIdentity(sessionId, { user: who.user, org: who.org, sid: who.sid, ...(who.kind ? { kind: who.kind } : {}) });
+    sessionManager.setThread(sessionId, thread);
 
     // Set all headers (including cookie) before flushing — once flushHeaders() is called headers are sent
     res.setHeader('Content-Type', 'text/event-stream');

@@ -263,6 +263,27 @@ Idle sessions are cleaned up after **30 minutes** by default. Override via confi
 
 ---
 
+## Timers
+
+The agent can set timers for a session's conversation with three tools:
+
+- `set_timer { sessionId, note, at? , inMinutes? }`: `at` is a local date and time in the user's time zone, for example `2026-11-17T09:00`. The tool returns the timer's id and when it goes off.
+- `list_timers { sessionId }`: the timers still to come.
+- `cancel_timer { sessionId, timerId }`.
+
+When a timer comes, the gateway queues a `__timer` action for the session, with `{ timerId, note, when, at, setAt, timeZone }` in its context. It reaches the agent through the pending actions, like a press, and `@freesail/agent-runtime` turns it into a turn.
+
+A timer belongs to the session's thread, so it lasts between sessions. A session without a thread has timers of its own, which end with it. A timer that comes while no session has its thread is marked missed and isn't sent later.
+
+There are limits:
+- at most 20 pending timers;
+- from 10 seconds to 60 days ahead;
+- a note of at most 200 characters.
+
+By default the timers are kept in the gateway's memory, so they are lost on a restart. To keep them somewhere else, plug in a `TimerStore` with `startGateway({ timers })`. Freesail Pro keeps them in the entity store, with the thread.
+
+---
+
 ## License
 
 MIT — see [LICENSE](./LICENSE)
