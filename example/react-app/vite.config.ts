@@ -36,10 +36,6 @@ export default defineConfig({
         target: `http://localhost:${process.env['GATEWAY_PORT'] ?? '3001'}`,
         changeOrigin: true,
       },
-      '/send': {
-        target: `http://localhost:${process.env['GATEWAY_PORT'] ?? '3001'}`,
-        changeOrigin: true,
-      },
     },
   },
   build: {

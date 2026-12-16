@@ -55,9 +55,6 @@ freesail run gateway --mcp-mode stdio
 # With a config file
 freesail run gateway --config /etc/freesail/gateway.json
 
-# Forward UI actions to an agent webhook
-freesail run gateway --webhook-url http://localhost:3002/action
-
 # Log to file, suppress MCP noise
 freesail run gateway --log-file gateway.log --log-level info --log-filter mcp:warn
 ```
@@ -83,7 +80,6 @@ cp node_modules/@freesail/gateway/freesail.config.sample.json freesail-gateway.c
   "mcpMode": "http",
   "mcpPort": 3000,
   "mcpHost": "127.0.0.1",
-  "webhookUrl": "http://localhost:3002/action",
   "sessionTimeout": 1800,
   "reconnectGracePeriod": 180,
   "maxSessionsPerAgent": null,

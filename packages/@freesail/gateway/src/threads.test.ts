@@ -61,10 +61,11 @@ describe('sessions that stay connected, and surfaces brought back', () => {
     const m = manager();
     m.createSession('s', response);
     m.addSurface('s', 'cards', 'agent-catalog');
-    m.rememberCatalog('cards', 'other-catalog');
-    m.rememberCatalog('week', 'xr-catalog');
-    const map = (m as unknown as { surfaceToCatalog: Map<string, string> }).surfaceToCatalog;
-    expect(map.get('cards')).toBe('agent-catalog');
-    expect(map.get('week')).toBe('xr-catalog');
+    m.addSurface('s', 'week');
+    m.rememberCatalog('s', 'cards', 'other-catalog');
+    m.rememberCatalog('s', 'week', 'xr-catalog');
+    const catalogs = m.getSession('s')!.surfaceCatalogs;
+    expect(catalogs.get('cards')).toBe('agent-catalog');
+    expect(catalogs.get('week')).toBe('xr-catalog');
   });
 });

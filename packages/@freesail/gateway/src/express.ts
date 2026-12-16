@@ -12,7 +12,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import { createServer as createHttpServer } from 'http';
 import { randomUUID } from 'crypto';
 import { INVOKE_FUNCTION_RESPONSE, type UpstreamMessage } from '@freesail/core';
-import { SessionManager, type SessionThread } from './session.js';
+import { SessionManager, upstreamSurfaceId, type SessionThread } from './session.js';
 import { parseCatalog, type Catalog } from './converter.js';
 import { createLogger } from '@freesail/logger';
 
@@ -74,8 +74,6 @@ export interface ExpressServerOptions {
   onUpstreamMessage?: (sessionId: string | null, message: UpstreamMessage) => void;
   /** Callback when catalogs are registered by a client */
   onCatalogsRegistered?: (catalogs: Catalog[]) => void;
-  /** URL to forward upstream actions to (e.g. agent webhook) */
-  webhookUrl?: string;
   /** JSON body size limit (default: '5mb') */
   bodyLimit?: string;
   /**
@@ -95,7 +93,6 @@ export function createExpressServer(options: ExpressServerOptions): Express {
     sessionManager,
     onUpstreamMessage,
     onCatalogsRegistered,
-    webhookUrl,
     bodyLimit = '5mb',
   } = options;
   const identity: GatewayIdentity | null = options.identity ?? null;
@@ -243,8 +240,8 @@ export function createExpressServer(options: ExpressServerOptions): Express {
       }
 
       const message = req.body as UpstreamMessage;
-      const sessionId = (req.headers['x-freesail-session'] as string | undefined);
-      if (!sameUser(req, res, sessionId)) return;
+      const namedSession = (req.headers['x-freesail-session'] as string | undefined);
+      if (!sameUser(req, res, namedSession)) return;
 
       if (!message) {
         res.status(400).json({ error: 'Missing message body' });
@@ -257,6 +254,20 @@ export function createExpressServer(options: ExpressServerOptions): Express {
         return;
       }
 
+      // A message that names no session belongs to the one that has its surface. Surface ids are
+      // unique only within a session, so when several have it, whose it is can't be known.
+      let sessionId = namedSession;
+      if (!sessionId) {
+        const surfaceId = upstreamSurfaceId(message);
+        const owners = surfaceId ? sessionManager.getSessionsWithSurface(surfaceId) : [];
+        if (owners.length > 1) {
+          res.status(400).json({ error: 'Missing X-Freesail-Session: more than one session has this surface' });
+          return;
+        }
+        sessionId = owners[0]?.id;
+        if (sessionId && !sameUser(req, res, sessionId)) return;
+      }
+
       // dataModel is sent in the body (not header) to avoid log exposure.
       // It is already present on the parsed body object; no extra attachment needed.
 
@@ -267,17 +278,10 @@ export function createExpressServer(options: ExpressServerOptions): Express {
       if ('action' in message && message.action.name === '__get_data_model_response') {
         const surfaceId = message.action.surfaceId;
         const dataModel = (message.action.context?.['current_data_model'] ?? {}) as Record<string, unknown>;
-        const surfaceSession = sessionManager.getSessionBySurface(surfaceId);
-        let resolvedSid = sessionId;
-        if (!resolvedSid) {
-          resolvedSid = surfaceSession?.id;
-        } else if (surfaceSession && surfaceSession.id !== resolvedSid) {
-          logger.warn(`[Express] __get_data_model_response session mismatch: header=${resolvedSid}, surface maps to ${surfaceSession.id}`);
+        if (sessionId) {
+          sessionManager.resolveDataModelRequest(sessionId, surfaceId, dataModel);
         }
-        if (resolvedSid) {
-          sessionManager.resolveDataModelRequest(resolvedSid, surfaceId, dataModel);
-        }
-        res.json({ success: true, sessionId: resolvedSid });
+        res.json({ success: true, sessionId });
         return;
       }
 
@@ -317,22 +321,15 @@ export function createExpressServer(options: ExpressServerOptions): Express {
         const surfaceId = message.action.surfaceId;
         const components = (message.action.context?.['components'] ?? []) as import('@freesail/core').A2UIComponent[];
         const rootId = (message.action.context?.['root_id'] ?? null) as string | null;
-        const surfaceSession = sessionManager.getSessionBySurface(surfaceId);
-        let resolvedSid = sessionId;
-        if (!resolvedSid) {
-          resolvedSid = surfaceSession?.id;
-        } else if (surfaceSession && surfaceSession.id !== resolvedSid) {
-          logger.warn(`[Express] __get_component_tree_response session mismatch: header=${resolvedSid}, surface maps to ${surfaceSession.id}`);
-        }
-        if (resolvedSid) {
+        if (sessionId) {
           logger.info(`[Express] __get_component_tree_response: surface=${surfaceId} components=${components.length} rootId=${rootId}`);
-          sessionManager.resolveComponentTreeRequest(resolvedSid, surfaceId, { components, rootId });
+          sessionManager.resolveComponentTreeRequest(sessionId, surfaceId, { components, rootId });
         }
-        res.json({ success: true, sessionId: resolvedSid });
+        res.json({ success: true, sessionId });
         return;
       }
 
-      // Resolve session: from header, or from surface→session mapping
+      // A surface no session has any more: its action is kept for audit, not delivered
       let resolvedSessionId = sessionId ?? null;
       if (!resolvedSessionId) {
         resolvedSessionId = sessionManager.enqueueActionBySurface(message);
@@ -354,26 +351,6 @@ export function createExpressServer(options: ExpressServerOptions): Express {
       // Notify callback
       if (onUpstreamMessage) {
         onUpstreamMessage(resolvedSessionId, message);
-      }
-
-      // Forward to webhook (agent) if configured
-      if (webhookUrl) {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000);
-        fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId: resolvedSessionId, message }),
-          signal: controller.signal,
-        }).then((response) => {
-          clearTimeout(timeoutId);
-          if (!response.ok) {
-            logger.error(`[Express] Webhook forward failed with status ${response.status}`);
-          }
-        }).catch((err) => {
-          clearTimeout(timeoutId);
-          logger.error('[Express] Webhook forward failed:', err);
-        });
       }
 
       res.json({ success: true, sessionId: resolvedSessionId });
@@ -416,77 +393,11 @@ export function createExpressServer(options: ExpressServerOptions): Express {
     // A surface the client brought back from storage names its catalog, so the agent's
     // updates to it are checked against that catalog. One the agent created keeps its own.
     if (typeof catalogId === 'string' && /^\S{1,300}$/.test(catalogId)) {
-      sessionManager.rememberCatalog(surfaceId, catalogId);
+      sessionManager.rememberCatalog(sessionId, surfaceId, catalogId);
     }
 
     res.json({ success: true });
   });
-
-  // Send to a specific session (session-scoped alternative to /broadcast)
-  app.post('/send', (req: Request, res: Response) => {
-    try {
-      const { sessionId, message } = req.body as { sessionId?: string; message?: unknown };
-
-      if (!message) {
-        res.status(400).json({ error: 'Missing message body' });
-        return;
-      }
-
-      if (sessionId) {
-        // Targeted send to one session
-        const sent = sessionManager.sendToSession(sessionId, message as any);
-        if (!sent) {
-          // Fallback: try surface-based routing
-          const surfaceId = extractSurfaceId(message);
-          if (surfaceId) {
-            const surfaceSent = sessionManager.sendToSurface(surfaceId, message as any);
-            if (!surfaceSent) {
-              logger.warn(`[Express] Session ${sessionId} not found, and surface ${surfaceId} not found`);
-              res.status(404).json({ success: false, error: `Session ${sessionId} not found and surface ${surfaceId} has no active connection` });
-              return;
-            }
-          } else {
-            logger.warn(`[Express] Session ${sessionId} not found, and no surfaceId provided`);
-            res.status(404).json({ success: false, error: `Session ${sessionId} not found` });
-            return;
-          }
-        } else {
-          // Also register surface→session mapping for createSurface
-          const surfaceId = extractSurfaceId(message);
-          if (surfaceId && typeof message === 'object' && message !== null && 'createSurface' in (message as any)) {
-            sessionManager.addSurface(sessionId, surfaceId);
-          }
-          logger.info(`[Express] Sent message to session ${sessionId}`);
-        }
-      } else {
-        // No session: try surface-based routing
-        const surfaceId = extractSurfaceId(message);
-        if (surfaceId) {
-          const sent = sessionManager.sendToSurface(surfaceId, message as any);
-          if (sent) {
-            logger.info(`[Express] Sent message to surface ${surfaceId}`);
-          } else {
-            logger.warn('[Express] Surface not mapped');
-            res.status(404).json({ success: false, error: `Surface ${surfaceId} has no active connection` });
-            return;
-          }
-        } else {
-          logger.warn('[Express] No session or surface specified');
-          res.status(400).json({ success: false, error: 'No sessionId or surfaceId provided' });
-          return;
-        }
-      }
-
-      res.json({ success: true });
-    } catch (error) {
-      logger.error('[Express] Error sending message:', error);
-      res.status(500).json({
-        error: 'Internal server error',
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-
 
   // Register catalogs endpoint - clients send their catalog schemas on connection
   app.post('/register-catalogs', (req: Request, res: Response) => {
@@ -586,17 +497,4 @@ export function startExpressServer(
 
 function generateSessionId(): string {
   return `session_${randomUUID()}`;
-}
-
-function extractSurfaceId(message: unknown): string | null {
-  if (!message || typeof message !== 'object') return null;
-  const msg = message as Record<string, any>;
-  return (
-    msg['createSurface']?.surfaceId ??
-    msg['updateComponents']?.surfaceId ??
-    msg['updateDataModel']?.surfaceId ??
-    msg['deleteSurface']?.surfaceId ??
-    msg['updateSurface']?.surfaceId ??
-    null
-  );
 }

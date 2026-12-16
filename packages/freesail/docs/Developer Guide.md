@@ -79,7 +79,6 @@ cp node_modules/@freesail/gateway/freesail.config.sample.json freesail-gateway.c
   "mcpMode": "http",
   "mcpPort": 3000,
   "mcpHost": "127.0.0.1",
-  "webhookUrl": "http://localhost:3002/action",
   "sessionTimeout": 1800000,
   "catalogLogDir": "/var/log/freesail/catalogs",
   "bodyLimit": "5mb",

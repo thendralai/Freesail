@@ -524,7 +524,7 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
         };
       }
       // STRICT VALIDATION: Ensure components exist in the surface's catalog
-      const catalog = sessionManager.getCatalogForSurface(surfaceId);
+      const catalog = sessionManager.getCatalogForSurface(sessionId, surfaceId);
       if (catalog) {
         const normalizedComponents = components.map(comp => normalizeComponentEnums(catalog, comp.component, comp) as typeof comp);
         const errors: string[] = [];
@@ -880,7 +880,7 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
       if (accessError) return fail(accessError);
       const surfaceError = sessionManager.validateSurfaceForSession(sessionId, surfaceId);
       if (surfaceError) return fail(surfaceError);
-      const catalog = sessionManager.getCatalogForSurface(surfaceId);
+      const catalog = sessionManager.getCatalogForSurface(sessionId, surfaceId);
       if (!catalog) return fail(`No catalog is known for surface '${surfaceId}'`);
       if (!agentMayCall(catalog, call)) {
         const callable = Object.keys(catalog.functions ?? {}).filter((f) => agentMayCall(catalog, f));
@@ -951,7 +951,7 @@ export function createMCPServer(options: MCPServerOptions): { server: McpServer;
       if (!result.success) {
         return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: true };
       }
-      sessionManager.removeSurface(surfaceId as SurfaceId);
+      sessionManager.removeSurface(sessionId, surfaceId as SurfaceId);
       return {
         content: [{ type: 'text', text: JSON.stringify(result) }],
       };

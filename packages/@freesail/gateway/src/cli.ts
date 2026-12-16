@@ -36,8 +36,6 @@ interface CLIConfig {
   mcpPort: number;
   /** MCP HTTP host to bind to (if mode is 'http') */
   mcpHost: string;
-  /** Webhook URL for forwarding upstream messages. Undocumented for now */
-  webhookUrl?: string;
   /** Session timeout in seconds */
   sessionTimeout?: number;
   /** Session resumption grace period in seconds */
@@ -68,7 +66,6 @@ interface FileConfig {
   mcpPort?: number;
   mcpHost?: string;
   mcpMode?: 'stdio' | 'http';
-  webhookUrl?: string;
   sessionTimeout?: number;
   reconnectGracePeriod?: number;
   maxSessionsPerAgent?: number | null;
@@ -130,9 +127,6 @@ function parseArgs(): CLIConfig {
         break;
       case '--mcp-host':
         config.mcpHost = args[++i] ?? '127.0.0.1';
-        break;
-      case '--webhook-url':
-        config.webhookUrl = args[++i];
         break;
       case '--session-timeout':
         config.sessionTimeout = parseFloat(args[++i] ?? '1800');
@@ -225,7 +219,6 @@ Deployment model:
 
 Catalogs are provided by clients on connection via the /register-catalogs endpoint.
 Upstream actions are queued per-session and exposed as MCP resources.
-If --webhook-url is set, actions are also forwarded via HTTP POST.
 
 Examples:
   freesail run gateway                                      # HTTP MCP on localhost:3000
@@ -233,7 +226,6 @@ Examples:
   freesail run gateway --mcp-mode stdio                     # stdio MCP mode
   freesail run gateway --mcp-port 4000                      # HTTP MCP on custom port
   freesail run gateway --http-port 8080
-  freesail run gateway --webhook-url http://localhost:3002/action
   freesail run gateway --log-file gateway.log
   freesail run gateway --log-level warn
   freesail run gateway --log-level info --log-filter mcp:debug
@@ -269,7 +261,6 @@ async function main(hooks: GatewayHooks = {}): Promise<void> {
     httpHost: cliArgs.httpHost !== '0.0.0.0' ? cliArgs.httpHost : (fileConfig.httpHost ?? cliArgs.httpHost),
     mcpPort: cliArgs.mcpPort !== 3000 ? cliArgs.mcpPort : (fileConfig.mcpPort ?? cliArgs.mcpPort),
     mcpHost: cliArgs.mcpHost !== '127.0.0.1' ? cliArgs.mcpHost : (fileConfig.mcpHost ?? cliArgs.mcpHost),
-    webhookUrl: cliArgs.webhookUrl ?? fileConfig.webhookUrl,
     sessionTimeout: cliArgs.sessionTimeout ?? fileConfig.sessionTimeout,
     reconnectGracePeriod: cliArgs.reconnectGracePeriod ?? fileConfig.reconnectGracePeriod,
     maxSessionsPerAgent: cliArgs.maxSessionsPerAgent ?? fileConfig.maxSessionsPerAgent,
@@ -325,9 +316,6 @@ async function main(hooks: GatewayHooks = {}): Promise<void> {
   logger.info('[Freesail] Starting server...');
   logger.info(`[Freesail] HTTP port: ${config.httpPort}`);
   logger.info(`[Freesail] MCP mode: ${config.mcpMode}`);
-  if (config.webhookUrl) {
-    logger.info(`[Freesail] Webhook URL: ${config.webhookUrl}`);
-  }
   logger.info('[Freesail] Waiting for client to provide catalogs...');
 
   // Create session manager
@@ -362,7 +350,6 @@ async function main(hooks: GatewayHooks = {}): Promise<void> {
   const app = createExpressServer({
     sessionManager,
     identity: hooks.identity ?? null,
-    webhookUrl: config.webhookUrl,
     bodyLimit: config.bodyLimit,
     onUpstreamMessage: (sessionId, message) => {
       logger.info(`[Freesail] Upstream message (session=${sessionId}):`, JSON.stringify(message));

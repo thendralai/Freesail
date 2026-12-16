@@ -14,7 +14,6 @@
  *   --mcp-mode <mode>    MCP transport: 'stdio' or 'http' (default: stdio)
  *   --mcp-port <port>    Port for MCP HTTP server (default: 3000, http mode only)
  *   --mcp-host <host>    Host to bind MCP HTTP server to (default: 127.0.0.1)
- *   --webhook-url <url>  Forward UI actions to this URL via HTTP POST
  *   --log-file <file>    Write logs to file (in addition to console)
  *
  * Examples:
@@ -22,7 +21,6 @@
  *   freesail run gateway --mcp-mode stdio                        (stdio MCP mode)
  *   freesail run gateway --http-port 8080
  *   freesail run gateway --mcp-port 4000 --http-port 8080
- *   freesail run gateway --webhook-url http://localhost:3002/action
  */
 export async function run(): Promise<void> {
   // process.argv at this point: ['node', 'freesail', 'run', 'gateway', ...rest]

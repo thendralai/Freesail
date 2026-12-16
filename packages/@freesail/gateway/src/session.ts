@@ -49,6 +49,12 @@ function getSurfaceId(message: DownstreamMessage): string | null {
     ?? null;
 }
 
+/** The surface an action or error from the client is about. */
+export function upstreamSurfaceId(message: UpstreamMessage): SurfaceId | undefined {
+  const m = message as { action?: { surfaceId?: SurfaceId }; error?: { surfaceId?: SurfaceId } };
+  return m.action?.surfaceId ?? m.error?.surfaceId;
+}
+
 /**
  * Lifecycle states a client session can be in.
  *
@@ -107,6 +113,8 @@ export interface ClientSession {
   };
   /** Surfaces owned by this session */
   surfaces: Set<SurfaceId>;
+  /** The catalog of each surface, where it is known */
+  surfaceCatalogs: Map<SurfaceId, string>;
   /** Catalog IDs registered by this session */
   catalogIds: Set<string>;
   /** Client capabilities (supported catalogs, etc.) */
@@ -178,8 +186,6 @@ const DEFAULT_OPTIONS: Required<Omit<SessionManagerOptions, 'catalogLogDir' | 'm
  */
 export class SessionManager {
   private sessions: Map<string, ClientSession> = new Map();
-  private surfaceToSession: Map<SurfaceId, string> = new Map();
-  private surfaceToCatalog: Map<SurfaceId, string> = new Map();
   private catalogStore: Map<string, Catalog> = new Map();
   private catalogListeners: Array<(catalogs: Catalog[]) => void> = [];
   // --- Action queues (fire-and-forget upstream messages from the client) ---
@@ -193,9 +199,9 @@ export class SessionManager {
    *  or discarded if the agent itself disconnects. */
   private disconnectNotifications: Map<string, Array<{ sessionId: string, actions: UpstreamMessage[] }>> = new Map();
 
-  /** Actions that arrived for a surface after it was deleted. Keyed by surfaceId.
+  /** Actions that arrived for a surface after it was deleted. Keyed by sessionId, then surfaceId.
    *  Audit only — never exposed to agents. Destroyed when the session is removed. */
-  private deadLetterQueue: Map<SurfaceId, { sessionId: string; actions: UpstreamMessage[] }> = new Map();
+  private deadLetterQueue: Map<string, Map<SurfaceId, UpstreamMessage[]>> = new Map();
 
   // --- In-flight request trackers (NOT queues) ---
   // get_data_model and get_component_tree are request-response round-trips: the gateway sends a
@@ -248,6 +254,7 @@ export class SessionManager {
       state: 'connected',
       response,
       surfaces: new Set(),
+      surfaceCatalogs: new Map(),
       catalogIds: new Set(),
       capabilities: capabilities ?? null,
       userContext: userContext ?? null,
@@ -409,15 +416,11 @@ export class SessionManager {
   }
 
   /**
-   * Get the catalog associated with a surface.
+   * Get the catalog of one of a session's surfaces. Surface ids are unique only within a session.
    */
-  getCatalogForSurface(surfaceId: string): Catalog | undefined {
-    // Explicit mapping first
-    const catalogId = this.surfaceToCatalog.get(surfaceId as SurfaceId);
-    if (catalogId) {
-      return this.catalogStore.get(catalogId);
-    }
-    return undefined;
+  getCatalogForSurface(sessionId: string, surfaceId: string): Catalog | undefined {
+    const catalogId = this.sessions.get(sessionId)?.surfaceCatalogs.get(surfaceId as SurfaceId);
+    return catalogId ? this.catalogStore.get(catalogId) : undefined;
   }
 
   /**
@@ -506,30 +509,30 @@ export class SessionManager {
   }
 
   /**
-   * Enqueue an action by resolving the session from the surfaceId in the message.
-   * Returns the resolved sessionId, or null.
+   * Enqueue an action that names no session, for the one session that has its surface.
+   * Returns that session's id, or null when none has it, or several do.
    */
   enqueueActionBySurface(message: UpstreamMessage): string | null {
-    const surfaceId =
-      'action' in message ? (message as Record<string, any>)['action']?.surfaceId :
-        'error' in message ? (message as Record<string, any>)['error']?.surfaceId :
-          null;
-
+    const surfaceId = upstreamSurfaceId(message);
     if (!surfaceId) return null;
 
-    const sessionId = this.surfaceToSession.get(surfaceId as SurfaceId);
-    if (!sessionId) {
-      // Surface has been deleted — route to dead letter queue if we know this surface
-      const dlq = this.deadLetterQueue.get(surfaceId as SurfaceId);
-      if (dlq) {
-        logger.warn(`[Session] Action for deleted surface '${surfaceId}' routed to dead letter queue`);
-        dlq.actions.push(message);
-      }
+    const owners = this.getSessionsWithSurface(surfaceId);
+    if (owners.length === 1) {
+      this.enqueueAction(owners[0]!.id, message);
+      return owners[0]!.id;
+    }
+    if (owners.length > 1) {
+      logger.warn(`[Session] Action for surface '${surfaceId}' names no session, and ${owners.length} sessions have that surface: dropped`);
       return null;
     }
 
-    this.enqueueAction(sessionId, message);
-    return sessionId;
+    // The surface has been deleted: keep the action in its session's dead letter queue, if we know which that is.
+    const deleted = [...this.deadLetterQueue.values()].filter((surfaces) => surfaces.has(surfaceId));
+    if (deleted.length === 1) {
+      logger.warn(`[Session] Action for deleted surface '${surfaceId}' routed to dead letter queue`);
+      deleted[0]!.get(surfaceId)!.push(message);
+    }
+    return null;
   }
 
   /**
@@ -643,7 +646,7 @@ export class SessionManager {
         state: s.state,
         surfaces: Array.from(s.surfaces).map(surfaceId => ({
           surfaceId,
-          surfaceCatalog: this.surfaceToCatalog.get(surfaceId) ?? null,
+          surfaceCatalog: s.surfaceCatalogs.get(surfaceId) ?? null,
           pendingActionCount: actionCountBySurface.get(surfaceId) ?? 0,
         })),
         capabilities: s.capabilities,
@@ -675,19 +678,11 @@ export class SessionManager {
   }
 
   /**
-   * Get the session that owns a surface.
+   * The sessions that have a surface with this id. Surface ids are unique only within a
+   * session, so a message that names no session can be routed only when there is exactly one.
    */
-  getSessionBySurface(surfaceId: SurfaceId): ClientSession | undefined {
-    const sessionId = this.surfaceToSession.get(surfaceId);
-    if (!sessionId) {
-      logger.warn(`[SessionManager] No surface-to-session mapping found for surface: ${surfaceId}`);
-      return undefined;
-    }
-    const session = this.sessions.get(sessionId);
-    if (!session) {
-      logger.warn(`[SessionManager] Session ${sessionId} not found for surface: ${surfaceId}`);
-    }
-    return session;
+  getSessionsWithSurface(surfaceId: SurfaceId): ClientSession[] {
+    return [...this.sessions.values()].filter((s) => s.surfaces.has(surfaceId));
   }
 
   /**
@@ -701,12 +696,6 @@ export class SessionManager {
       if (pendingTimer) {
         clearTimeout(pendingTimer);
         this.pendingReconnects.delete(id);
-      }
-
-      // Clean up surface mappings
-      for (const surfaceId of session.surfaces) {
-        this.surfaceToSession.delete(surfaceId);
-        this.surfaceToCatalog.delete(surfaceId);
       }
 
       // Clean up agent binding
@@ -748,14 +737,12 @@ export class SessionManager {
       }
 
       // Destroy dead letter queue entries for this session
-      for (const [surfaceId, entry] of this.deadLetterQueue) {
-        if (entry.sessionId === id) {
-          if (entry.actions.length > 0) {
-            logger.info(`[Session] Discarding ${entry.actions.length} dead letter action(s) for surface '${surfaceId}' (session ${id} removed)`);
-          }
-          this.deadLetterQueue.delete(surfaceId);
+      for (const [surfaceId, actions] of this.deadLetterQueue.get(id) ?? []) {
+        if (actions.length > 0) {
+          logger.info(`[Session] Discarding ${actions.length} dead letter action(s) for surface '${surfaceId}' (session ${id} removed)`);
         }
       }
+      this.deadLetterQueue.delete(id);
 
       session.response.end();
       this.sessions.delete(id);
@@ -843,76 +830,47 @@ export class SessionManager {
     if (!session) return false;
 
     session.surfaces.add(surfaceId);
-    this.surfaceToSession.set(surfaceId, sessionId);
-    if (catalogId) {
-      this.surfaceToCatalog.set(surfaceId, catalogId);
-    }
+    if (catalogId) session.surfaceCatalogs.set(surfaceId, catalogId);
     session.lastActivity = Date.now();
 
     return true;
   }
 
   /** The surface's catalog, unless it already has one (set by create_surface). */
-  rememberCatalog(surfaceId: SurfaceId, catalogId: string): void {
-    if (!this.surfaceToCatalog.has(surfaceId)) this.surfaceToCatalog.set(surfaceId, catalogId);
+  rememberCatalog(sessionId: string, surfaceId: SurfaceId, catalogId: string): void {
+    const catalogs = this.sessions.get(sessionId)?.surfaceCatalogs;
+    if (catalogs && !catalogs.has(surfaceId)) catalogs.set(surfaceId, catalogId);
   }
 
   /**
    * Remove a surface from its session.
    */
-  removeSurface(surfaceId: SurfaceId): boolean {
-    const sessionId = this.surfaceToSession.get(surfaceId);
-    if (!sessionId) return false;
-
+  removeSurface(sessionId: string, surfaceId: SurfaceId): boolean {
     const session = this.sessions.get(sessionId);
-    if (session) {
-      session.surfaces.delete(surfaceId);
-      session.lastActivity = Date.now();
-    }
+    if (!session?.surfaces.delete(surfaceId)) return false;
+    session.surfaceCatalogs.delete(surfaceId);
+    session.lastActivity = Date.now();
 
-    // Initialize DLQ entry before removing from surfaceToSession so that
-    // any racing actions arriving after this point can still be routed here.
-    this.deadLetterQueue.set(surfaceId, { sessionId, actions: [] });
-
-    // Sweep any actions already sitting in the session queue for this surface
-    // into the dead letter queue.
+    // Actions already in the session's queue for this surface go to its dead letter
+    // queue, where those still to come that name no session can follow them.
+    const dead: UpstreamMessage[] = [];
     const liveQueue = this.actionQueue.get(sessionId);
     if (liveQueue) {
-      const dead: UpstreamMessage[] = [];
       const live: UpstreamMessage[] = [];
-      for (const msg of liveQueue) {
-        const m = msg as any;
-        const msgSurface = m.action?.surfaceId ?? m.error?.surfaceId;
-        if (msgSurface === surfaceId) {
-          dead.push(msg);
-        } else {
-          live.push(msg);
-        }
-      }
+      for (const msg of liveQueue) (upstreamSurfaceId(msg) === surfaceId ? dead : live).push(msg);
       if (dead.length > 0) {
         logger.warn(`[Session] Moved ${dead.length} action(s) for deleted surface '${surfaceId}' to dead letter queue`);
-        this.deadLetterQueue.get(surfaceId)!.actions.push(...dead);
         liveQueue.length = 0;
         liveQueue.push(...live);
       }
     }
-
-    this.surfaceToSession.delete(surfaceId);
-    this.surfaceToCatalog.delete(surfaceId);
-    return true;
-  }
-
-  /**
-   * Send a message to a specific surface's session.
-   */
-  sendToSurface(surfaceId: SurfaceId, message: DownstreamMessage): boolean {
-    const session = this.getSessionBySurface(surfaceId);
-    if (!session) {
-      logger.warn(`[SessionManager] No session found for surface: ${surfaceId}`);
-      return false;
+    let deadLetters = this.deadLetterQueue.get(sessionId);
+    if (!deadLetters) {
+      deadLetters = new Map();
+      this.deadLetterQueue.set(sessionId, deadLetters);
     }
-
-    return this.sendToSession(session.id, message);
+    deadLetters.set(surfaceId, dead);
+    return true;
   }
 
   /**
@@ -1161,8 +1119,6 @@ export class SessionManager {
     }
 
     this.sessions.clear();
-    this.surfaceToSession.clear();
-    this.surfaceToCatalog.clear();
     this.actionQueue.clear();
     this.disconnectNotifications.clear();
     this.agentBindings.clear();
