@@ -12,10 +12,11 @@ import { deskMicAssistant } from '@freesail/assistant-iwsdk';
 new FreesailXR({
   world,
   catalogs,
-  voice: { relay: { url: '/voice' } },
-  assistant: { component: deskMicAssistant(), spatial: { anchor: 'table', role: 'tool' } },
+  assistant: { component: deskMicAssistant(), spatial: { anchor: 'table' } },
 }).start();
 ```
+
+Speech is the browser's own by default; `voice` in `FreesailXR`'s options takes other speech input and output, or a direct voice channel to the agent.
 
 Every assistant gets the `Conversation` (from `@freesail/voice`) in its props. Use `registerTalkTarget` from `@freesail/iwsdk` to make any entity a talk control. Harbour's Skipper (a parakeet in a birdhouse) is an example of a custom assistant built from these pieces.
 

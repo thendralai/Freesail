@@ -1,6 +1,6 @@
 {
   "name": "@freesail/lit",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Lit (lit-html/LitElement) frontend for Freesail A2UI SDK",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -37,7 +37,7 @@
     "lit": "^3.0.0"
   },
   "dependencies": {
-    "@freesail/core": "^0.9.6",
+    "@freesail/core": "^0.10.0",
     "@lit/context": "^1.1.0"
   },
   "devDependencies": {

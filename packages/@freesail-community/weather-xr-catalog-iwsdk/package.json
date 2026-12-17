@@ -1,6 +1,6 @@
 {
   "name": "@freesail-community/weather-xr-catalog-iwsdk",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Weather catalog for Freesail XR (IWSDK implementation): forecasts, conditions and alerts on Horizon Kit panels, with 3D weather icons",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -37,18 +37,18 @@
     "spatial"
   ],
   "peerDependencies": {
-    "@freesail/iwsdk": "^0.9.6",
+    "@freesail/iwsdk": "^0.10.0",
     "@iwsdk/core": "^1.0.1",
     "@pmndrs/uikit": "^1.0.74",
     "@pmndrs/uikit-horizon": "^1.0.74"
   },
   "dependencies": {
-    "@freesail/core": "^0.9.6",
-    "@freesail/xr": "^0.9.6",
-    "@freesail/xr-catalog-iwsdk": "^0.9.6"
+    "@freesail/core": "^0.10.0",
+    "@freesail/xr": "^0.10.0",
+    "@freesail/xr-catalog-iwsdk": "^0.10.0"
   },
   "devDependencies": {
-    "@freesail/iwsdk": "^0.9.6",
+    "@freesail/iwsdk": "^0.10.0",
     "@iwsdk/core": "1.0.1",
     "@pmndrs/uikit": "^1.0.77",
     "@pmndrs/uikit-horizon": "^1.0.77",

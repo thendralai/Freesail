@@ -1,6 +1,6 @@
 {
   "name": "@freesail/standard-catalog-lit",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Standard UI Component Catalog for Freesail A2UI SDK (Lit implementation) - provides a collection of commonly used UI components to build agent-driven UIs with Lit / Web Components.",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -44,12 +44,12 @@
     "web components"
   ],
   "peerDependencies": {
-    "@freesail/lit": "^0.9.6",
+    "@freesail/lit": "^0.10.0",
     "lit": "^3.0.0"
   },
   "devDependencies": {
     "@lit/context": "^1.1.6",
-    "@freesail/lit": "^0.9.6",
+    "@freesail/lit": "^0.10.0",
     "happy-dom": "^21.0.4",
     "lit": "^3.2.0",
     "vitest": "^4.0.18"

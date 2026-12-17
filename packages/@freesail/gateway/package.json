@@ -1,6 +1,6 @@
 {
   "name": "@freesail/gateway",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Freesail Gateway - bridges AI Agents with the frontend UI, providing seamless integration for agent interactions",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -37,9 +37,9 @@
     "ai agent"
   ],
   "dependencies": {
-    "@freesail/core": "^0.9.6",
-    "@freesail/logger": "^0.9.6",
-    "@freesail/xr": "^0.9.6",
+    "@freesail/core": "^0.10.0",
+    "@freesail/logger": "^0.10.0",
+    "@freesail/xr": "^0.10.0",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "ajv": "^8.12.0",
     "ajv-formats": "^3.0.1",

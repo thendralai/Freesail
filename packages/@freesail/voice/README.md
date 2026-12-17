@@ -8,9 +8,9 @@ Where speech is transcribed and how replies are voiced are plug-ins, so you are 
 | --- | --- | --- |
 | Speech to text on the client | `SpeechInput` | `WebSpeechInput` (the browser's Web Speech) |
 | Reading replies aloud on the client | `SpeechOutput` | `WebSpeechOutput` (the browser's speechSynthesis) |
-| The agent's voice relay (transcription and spoken replies on the agent side) | `VoiceRelayClient` | talks to `@freesail-pro/voice-relay`, whose models are plug-ins too |
+| A direct voice connection to the agent (speech transcribed and voiced on the agent's side) | `VoiceChannel` | none: bring your own, or use `VoiceRelayClient` from Freesail Pro's `@freesail-pro/voice-relay-client` |
 
-Voice reaches the agent as text; audio never goes through the Freesail gateway.
+By default the browser's own speech is used, with nothing to run on a server. Voice reaches the agent as text; audio never goes through the Freesail gateway.
 
 ## Use
 

@@ -1,6 +1,6 @@
 {
   "name": "@freesail/voice",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Freesail voice and text conversation for the browser: one Conversation for typed and spoken turns, with pluggable speech input and output",
   "homepage": "https://www.freesail.ai",
   "type": "module",

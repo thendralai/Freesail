@@ -64,7 +64,7 @@ const gatewayUrl = `http://localhost:${process.env['MCP_PORT'] ?? '3000'}/mcp`;
 
 const runtime: FreesailAgentRuntime = new FreesailAgentRuntime({
   gatewayUrl,
-  clientInfo: { name: 'freesail-basic-agent', version: '0.9.6' },
+  clientInfo: { name: 'freesail-basic-agent', version: '0.10.0' },
   agentFactory: (sessionId, session) => new BasicAgent(sessionId, { session, model, runtime, ...(instructions ? { instructions } : {}) }),
 });
 

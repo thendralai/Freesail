@@ -1,6 +1,6 @@
 {
   "name": "@freesail/xr-catalog-iwsdk",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Freesail XR catalog (IWSDK implementation): physical, hands-first controls (cards, slots, dials, switches) for agent-driven spatial UI",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -40,17 +40,17 @@
     "spatial"
   ],
   "peerDependencies": {
-    "@freesail/iwsdk": "^0.9.6",
+    "@freesail/iwsdk": "^0.10.0",
     "@iwsdk/core": "^1.0.1",
     "@pmndrs/uikit": "^1.0.74",
     "@pmndrs/uikit-horizon": "^1.0.74"
   },
   "dependencies": {
-    "@freesail/core": "^0.9.6",
-    "@freesail/xr": "^0.9.6"
+    "@freesail/core": "^0.10.0",
+    "@freesail/xr": "^0.10.0"
   },
   "devDependencies": {
-    "@freesail/iwsdk": "^0.9.6",
+    "@freesail/iwsdk": "^0.10.0",
     "@iwsdk/core": "1.0.1",
     "@pmndrs/uikit": "^1.0.77",
     "@pmndrs/uikit-horizon": "^1.0.77",

@@ -1,6 +1,6 @@
 {
   "name": "@freesail/xr",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Freesail XR: the platform-neutral foundation for headset renderers: the host, placement, comfort and sizing, the spatial model, the renderer walk, gestures and interaction rules. 2D apps never need it.",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -35,8 +35,8 @@
     "agentic ui"
   ],
   "dependencies": {
-    "@freesail/core": "^0.9.6",
-    "@freesail/voice": "^0.9.6"
+    "@freesail/core": "^0.10.0",
+    "@freesail/voice": "^0.10.0"
   },
   "devDependencies": {
     "vitest": "^4.0.18"

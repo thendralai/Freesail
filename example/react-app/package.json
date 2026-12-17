@@ -1,6 +1,6 @@
 {
   "name": "freesail-basic-react",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -11,10 +11,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@freesail/chat-catalog": "^0.9.6",
-    "@freesail/core": "^0.9.6",
-    "@freesail/react": "^0.9.6",
-    "@freesail/standard-catalog": "^0.9.6",
+    "@freesail/chat-catalog": "^0.10.0",
+    "@freesail/core": "^0.10.0",
+    "@freesail/react": "^0.10.0",
+    "@freesail/standard-catalog": "^0.10.0",
     "freesail": "*",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"

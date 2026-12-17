@@ -23,7 +23,7 @@ const world = await World.create(container, options);
 new FreesailXR({ world, gateway: '', catalogs: [XRCatalog] }).start();
 ```
 
-Agents create surfaces with this catalog and a `spatial` block, for example `create_surface({ surfaceId: "cards", catalogId, spatial: { anchor: "table", role: "primary" } })`.
+Agents create surfaces with this catalog and a `spatial` block, for example `create_surface({ surfaceId: "cards", catalogId, spatial: { anchor: "table", primary: true } })`.
 
 ## Development
 

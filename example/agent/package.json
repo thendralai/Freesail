@@ -1,6 +1,6 @@
 {
   "name": "freesail-basic-agent",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "private": true,
   "description": "A basic Freesail agent: LangChain with the gateway's tools, on Freesail's agent runtime",
   "type": "module",
@@ -12,8 +12,8 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@freesail/agent-runtime": "^0.9.6",
-    "@freesail/logger": "^0.9.6",
+    "@freesail/agent-runtime": "^0.10.0",
+    "@freesail/logger": "^0.10.0",
     "@langchain/anthropic": "^1.3.6",
     "@langchain/core": "^1.1.32",
     "@langchain/google-genai": "^2.1.25",

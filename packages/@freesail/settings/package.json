@@ -1,6 +1,6 @@
 {
   "name": "@freesail/settings",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Freesail settings for the browser: one menu for permissions, preferences and the account, and one gate for what an app requires before a session starts",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -44,8 +44,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@freesail/voice": "^0.9.6",
-    "@freesail/xr": "^0.9.6"
+    "@freesail/voice": "^0.10.0",
+    "@freesail/xr": "^0.10.0"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",

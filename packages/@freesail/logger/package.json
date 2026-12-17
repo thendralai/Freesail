@@ -1,6 +1,6 @@
 {
   "name": "@freesail/logger",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Standard logging library for Freesail A2UI SDK",
   "homepage": "https://www.freesail.ai",
   "type": "module",

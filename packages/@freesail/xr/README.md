@@ -46,7 +46,7 @@ interface XRPlatform {
 
 Render components with `XRSurfaceRenderer<YourEntity, YourObject>`, and apply the interaction rules to your platform's input. Everything the agent sees, and every rule about what leaves the headset, is then the same on every platform.
 
-Outside a browser, pass `storage` (where permissions and surfaces are kept), and `voice` with your own speech input, output and relay microphone; the defaults are the browser's storage, Web Speech and microphone. `encodePhoto` needs a canvas; a platform without one encodes its own photos in `PhotoCamera.capture`.
+Outside a browser, pass `storage` (where permissions and surfaces are kept), and `voice` with your own speech input and output, or a voice channel; the defaults are the browser's storage and Web Speech. `encodePhoto` needs a canvas; a platform without one encodes its own photos in `PhotoCamera.capture`.
 
 ## Licence
 

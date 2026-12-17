@@ -1,6 +1,6 @@
 {
   "name": "@freesail/standard-catalog",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Standard UI Component Catalog for Freesail A2UI SDK - provides a collection of commonly used UI components to build agent-driven UIs.",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -42,12 +42,12 @@
     "ai agent"
   ],
   "peerDependencies": {
-    "@freesail/react": "^0.9.6",
+    "@freesail/react": "^0.10.0",
     "react": "^18.0.0 || ^19.0.0"
   },
   "devDependencies": {
     "react-dom": "^18.2.0",
-    "@freesail/react": "^0.9.6",
+    "@freesail/react": "^0.10.0",
     "@types/react": "^18.2.0",
     "happy-dom": "^21.0.4",
     "react": "^18.2.0",

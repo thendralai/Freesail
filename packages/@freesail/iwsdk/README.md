@@ -2,7 +2,7 @@
 
 The Freesail XR renderer for the [Immersive Web SDK](https://developers.meta.com/vr/documentation/iwsdk/guides/overview/) (IWSDK). It renders agent-composed A2UI surfaces into an IWSDK world for VR/AR headsets: Meta Quest now, Meta VR Glasses later.
 
-**The agent decides what; the headset decides where and how.** An agent creates a surface with a `spatial` block that names an anchor (`user`, `table`, `wall`, `floor`, a target id, `hand`, or `{ "beside": surfaceId }`) and a role (`primary`, `tool`, `reference`). The headset works out the position, orientation and motion, keeps every surface comfortable, and falls back to placing it in front of the user when the target is missing.
+**The agent decides what; the headset decides where and how.** An agent creates a surface with a `spatial` block that names an anchor (`user`, `table`, `wall`, `floor`, a target id, `hand`, or `{ "beside": surfaceId }`) and, when it matters, whether it is the main surface there (`primary: true`) and its `orientation`. The headset works out the position, orientation and motion, keeps every surface comfortable, and falls back to placing it in front of the user when the target is missing.
 
 ## How it is built
 
@@ -27,10 +27,11 @@ const freesail = new FreesailXR({
   world,
   gateway: '',
   catalogs: [XRCatalog],
-  // Optional: talk to the agent through its voice relay (@freesail-pro/voice-relay).
-  voice: { relay: { url: '/voice' } },
+  // Optional. Speech is the browser's own by default; `voice` takes other speech input and output,
+  // or a direct voice `channel` to the agent (such as Freesail Pro's voice relay client).
+  // voice: { channel: ({ environment }) => new VoiceRelayClient({ url: '/voice', mic: new BrowserMicCapture(), environment }) },
   // Optional: an assistant, yours or a starter.
-  assistant: { component: deskMicAssistant(), spatial: { anchor: 'table', role: 'tool' } },
+  assistant: { component: deskMicAssistant(), spatial: { anchor: 'table' } },
 });
 freesail.start();
 ```

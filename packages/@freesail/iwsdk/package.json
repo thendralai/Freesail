@@ -1,6 +1,6 @@
 {
   "name": "@freesail/iwsdk",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Freesail XR renderer for the Immersive Web SDK (IWSDK): renders A2UI surfaces into a WebXR scene for VR/AR headsets",
   "homepage": "https://www.freesail.ai",
   "type": "module",
@@ -39,9 +39,9 @@
     "@iwsdk/core": "^1.0.1"
   },
   "dependencies": {
-    "@freesail/core": "^0.9.6",
-    "@freesail/xr": "^0.9.6",
-    "@freesail/voice": "^0.9.6"
+    "@freesail/core": "^0.10.0",
+    "@freesail/xr": "^0.10.0",
+    "@freesail/voice": "^0.10.0"
   },
   "devDependencies": {
     "@iwsdk/core": "1.0.1",
